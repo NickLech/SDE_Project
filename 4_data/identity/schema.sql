@@ -11,9 +11,9 @@ CREATE TABLE IF NOT EXISTS roles (
 );
 
 INSERT OR IGNORE INTO roles (name, description) VALUES
-    ('admin',    'manage users and roles, all irrigation commands'),
-    ('operator', 'irrigation commands (pause, schedule, rain mode), read data'),
-    ('viewer',   'read-only: dashboard and chat questions');
+    ('admin',    'the owner of the field, can manage users and roles'),
+    ('operator', 'the worker responsible for irrigation commands (pause, schedule, rain mode), read data'),
+    ('viewer',   'a read-only user, can view data but not change anything');
 
 -- Allowlist: a Google account can log in only if its email is here and active=1.
 CREATE TABLE IF NOT EXISTS users (
