@@ -1,0 +1,75 @@
+import logging
+import os
+
+# dash-mantine-components v3 needs React 19, but Dash 4 still ships React 18.3.1 by default.
+from dash._dash_renderer import _set_react_version
+
+_set_react_version("19.2.4", "19.2.4")
+
+import dash_mantine_components as dmc
+from dash import Dash, dcc, html
+from waitress import serve
+
+import core
+from components.header import header
+from components.panels import zone_modal
+from components.toolbar import toolbar
+from components.zone_card import zone_card
+
+log = logging.getLogger("dashboard")
+
+# core.RADIUS is the radius token every surface uses.
+THEME = {"radius": {"xl": "1rem"}}
+
+app = Dash(
+    __name__,
+    title='Conversational Control of a Service Oriented IoT Field',
+    enable_mcp=True,
+    mcp_path="/_mcp",
+    health_endpoint="health",
+)
+
+try:
+    from dash.mcp import configure_mcp_server
+    configure_mcp_server(expose_callback_docstrings=True)
+except ImportError:
+    pass
+
+
+def build_layout():
+    zone_cards = [zone_card(zone) for zone in core.ZONES]
+    return dmc.MantineProvider(theme=THEME, children=[
+        dmc.AppShell(header={"height": 72}, padding="md", children=[
+            dmc.AppShellHeader(header()),
+            dmc.AppShellMain(dmc.Container(size="xl", children=dmc.Stack(gap="md", children=[
+                toolbar(),
+                dmc.SimpleGrid(cols={"base": 1, "md": 2, "xl": 3}, children=zone_cards),
+            ]))),
+        ]),
+        zone_modal(),
+        dmc.Space(h="8rem"),    # clearance below the page
+        # Transparent full-screen layer behind the status popover: clicking it closes it.
+        # See `.scrim` in dashboard.css and toggle_status() in callbacks.py.
+        html.Div(id="scrim", className="scrim", style={"display": "none"}),
+        dcc.Store(id="expanded-zone"),
+        dcc.Interval(id="tick", interval=core.REFRESH_MS),
+    ])
+
+
+app.layout = build_layout()
+
+import callbacks  # noqa: E402,F401  (registers all callbacks)
+
+
+def main():
+    logging.basicConfig(
+        level=os.environ.get("LOG_LEVEL", "INFO"),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    core.start()
+    log.info("serving on port %d, central at %s", core.PORT, core.CENTRAL_URL)
+    serve(app.server, host="0.0.0.0", port=core.PORT, threads=16)
+
+
+if __name__ == "__main__":
+    main()

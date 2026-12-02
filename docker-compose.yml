@@ -71,23 +71,13 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # Debug only, prints every field message: docker compose --profile debug up monitor
-  monitor:
-    image: eclipse-mosquitto:2
-    profiles: ["debug"]
-    command: ["mosquitto_sub", "-h", "broker", "-t", "field/#", "-t", "debug/#", "-v"]
-    depends_on:
-      broker:
-        condition: service_healthy
-
-  # Field view + MQTT log: http://localhost:8050
+  # Field dashboard: http://localhost:8050
   dashboard:
     build: ./services/dashboard
     environment:
       MQTT_HOST: broker
       ZONES: "zone1,zone2,zone3"
       SENSORS_PER_ZONE: "3"
-      LOG_TOPICS: "field/#,debug/#"
       CENTRAL_URL: http://central:5000  # source of all data (soil, VPD, decisions)
     ports:
       - "8050:8050"
