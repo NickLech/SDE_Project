@@ -3,3 +3,4 @@ dash-mantine-components
 dash-iconify
 paho-mqtt>=2.1,<3
 waitress>=3.0,<4
+PyJWT>=2.8,<3
