@@ -4,14 +4,14 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
 WORKDIR /app
-COPY services/zone/requirements.txt .
+COPY field/zone/requirements.txt .
 RUN pip install -r requirements.txt
 
-COPY services/soil/app.py ./soil/app.py
-COPY services/temperature/app.py ./temperature/app.py
-COPY services/humidity/app.py ./humidity/app.py
-COPY services/sprinkler/app.py ./sprinkler/app.py
-COPY services/zone/supervisord.conf /etc/supervisord.conf
+COPY field/soil/app.py ./soil/app.py
+COPY field/temperature/app.py ./temperature/app.py
+COPY field/humidity/app.py ./humidity/app.py
+COPY field/sprinkler/app.py ./sprinkler/app.py
+COPY field/zone/supervisord.conf /etc/supervisord.conf
 
 RUN useradd --system --no-create-home sensor \
     && useradd --system --no-create-home actuator \

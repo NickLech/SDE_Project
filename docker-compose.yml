@@ -2,7 +2,7 @@
 x-zone: &zone
   build:
     context: .
-    dockerfile: services/zone/Dockerfile
+    dockerfile: field/zone/Dockerfile
   depends_on:
     broker:
       condition: service_healthy
@@ -12,7 +12,7 @@ services:
   broker:
     image: eclipse-mosquitto:2
     volumes:
-      - ./services/broker/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./field/broker/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
     ports:
       - "1883:1883"
     healthcheck:
@@ -60,7 +60,7 @@ services:
 
   # ---- Rain: one service for all zones ----
   rain:
-    build: ./services/rain
+    build: ./field/rain
     environment:
       MQTT_HOST: broker
       RAIN_MIN_S: "120"
@@ -73,7 +73,7 @@ services:
 
   # Field dashboard: http://localhost:8050
   dashboard:
-    build: ./services/dashboard
+    build: ./1_ui/dashboard
     environment:
       MQTT_HOST: broker
       ZONES: "zone1,zone2,zone3"
@@ -91,7 +91,7 @@ services:
   # Central node: fuses soil readings, polls air sensors over HTTP, computes VPD
   # and the irrigation decision. Serves GET /zones to the dashboard.
   central:
-    build: ./services/central
+    build: ./field/central
     environment:
       MQTT_HOST: broker
       ZONES: "zone1,zone2,zone3"
