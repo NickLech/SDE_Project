@@ -73,18 +73,26 @@ services:
 
   # Field dashboard: http://localhost:8050
   dashboard:
-    build: ./1_ui/dashboard
+    build:
+      context: .    # repo root: the image also needs ./common
+      dockerfile: 1_ui/dashboard/Dockerfile
     environment:
       MQTT_HOST: broker
       ZONES: "zone1,zone2,zone3"
       SENSORS_PER_ZONE: "3"
       CENTRAL_URL: http://central:5000  # source of all data (soil, VPD, decisions)
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      IDENTITY_URL: http://identity:5200                                  # server to server
+      IDENTITY_PUBLIC_URL: ${IDENTITY_PUBLIC_URL:-http://localhost:5200}  # as seen by the browser
+      DEV_LOGIN: ${DEV_LOGIN:-0}
     ports:
       - "8050:8050"
     depends_on:
       broker:
         condition: service_healthy
       central:
+        condition: service_healthy
+      identity:
         condition: service_healthy
     restart: unless-stopped
 
@@ -119,3 +127,32 @@ services:
       zone3:
         condition: service_started
     restart: unless-stopped
+
+  # Identity: Google login, users/roles, Telegram linking. API: http://localhost:5200
+  # Build context is the repo root because the image also needs ./common.
+  identity:
+    build:
+      context: .
+      dockerfile: 4_data/identity/Dockerfile
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      OAUTH_REDIRECT_URI: ${OAUTH_REDIRECT_URI:-http://localhost:5200/auth/callback}
+      DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:8050}
+      DEV_LOGIN: ${DEV_LOGIN:-0}
+    volumes:
+      - identity_data:/data
+    ports:
+      - "5200:5200"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5200/health', timeout=2)"]
+      interval: 10s
+      start_period: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  identity_data:

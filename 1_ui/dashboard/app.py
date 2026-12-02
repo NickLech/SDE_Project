@@ -10,6 +10,7 @@ import dash_mantine_components as dmc
 from dash import Dash, dcc, html
 from waitress import serve
 
+import auth
 import core
 from components.header import header
 from components.panels import zone_modal
@@ -56,6 +57,7 @@ def build_layout():
     ])
 
 
+auth.install(app.server)
 app.layout = build_layout()
 
 import callbacks  # noqa: E402,F401  (registers all callbacks)

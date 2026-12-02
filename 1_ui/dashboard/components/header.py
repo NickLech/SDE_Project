@@ -10,7 +10,7 @@ def header():
         h="100%", px="md", justify="space-between", wrap="nowrap",
         children=[
             _title(),
-            dmc.Group(gap="sm", wrap="nowrap", children=[_clear_button(), _status_menu()]),
+            dmc.Group(gap="sm", wrap="nowrap", children=[_clear_button(), _status_menu(), _logout_button()]),
         ],
     )
 
@@ -29,6 +29,17 @@ def _clear_button():
             DashIconify(icon="tabler:rotate-clockwise-2", width=20),
             id="clear-history", variant="default", radius="xl", size="lg",
         ),
+    )
+
+
+def _logout_button():
+    # ActionIcon has no href, so the link wraps it. /logout is handled by auth.py.
+    return dmc.Tooltip(
+        label="Sign out",
+        children=html.A(href="/logout", style={"display": "flex"}, children=dmc.ActionIcon(
+            DashIconify(icon="tabler:logout", width=20),
+            variant="default", radius="xl", size="lg",
+        )),
     )
 
 
