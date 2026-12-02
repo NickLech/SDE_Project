@@ -42,22 +42,36 @@ PAGE = Template("""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in</title>
 <style>
+  /* Same canvas, card and radius as the dashboard (see assets/dashboard.css). */
   *{box-sizing:border-box}
-  body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#1f2937;
-       background:radial-gradient(1200px 500px at 8% -10%,#dbe8ff 0,transparent 60%),radial-gradient(900px 500px at 100% 0,#d9f4f1 0,transparent 55%),#eef1f6}
-  main{width:min(92vw,380px);background:#fff;border:1px solid #e5e7eb;border-radius:1rem;padding:2rem;box-shadow:0 14px 34px -18px rgba(37,99,235,.35)}
-  h1{font-size:1.2rem;margin:0 0 .25rem} p{margin:0 0 1.25rem;color:#6b7280;font-size:.9rem}
-  .btn{display:flex;align-items:center;justify-content:center;gap:.6rem;width:100%;padding:.7rem 1rem;border:1px solid #d1d5db;border-radius:999px;
-       background:#fff;color:#1f2937;font:inherit;font-weight:500;text-decoration:none;cursor:pointer}
-  .btn:hover{background:#f9fafb}
-  .error{margin:0 0 1rem;padding:.6rem .8rem;border-radius:.6rem;background:#fef2f2;color:#b91c1c;font-size:.85rem}
-  form{margin-top:1.25rem;padding-top:1.25rem;border-top:1px dashed #e5e7eb}
-  input{width:100%;padding:.6rem .8rem;margin-bottom:.6rem;border:1px solid #d1d5db;border-radius:.6rem;font:inherit}
-  small{display:block;margin-bottom:.5rem;color:#9ca3af}
-</style></head><body><main>
-  <h1>Control of the IoT Field</h1>
-  <p>Sign in to see the field and its irrigation.</p>
+  html{background:#eef1f6}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1rem;color:#212529;
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+       background:radial-gradient(1200px 500px at 8% -10%,#dbe8ff 0,transparent 60%),radial-gradient(900px 500px at 100% 0,#d9f4f1 0,transparent 55%)}
+  .card{position:relative;overflow:hidden;width:min(100%,400px);padding:1.75rem;border:1px solid #f6e3b8;border-radius:1rem;
+        background:linear-gradient(180deg,#fffaef 0,#fff 60%);box-shadow:0 1px 3px rgba(0,0,0,.05),0 10px 24px -12px rgba(0,0,0,.12)}
+  .card::before{content:"";position:absolute;top:-110px;right:-110px;width:300px;height:300px;border-radius:50%;pointer-events:none;
+        background:radial-gradient(closest-side,rgba(255,214,102,.70),rgba(255,196,70,.28) 45%,transparent 72%);animation:breathe 6s ease-in-out infinite}
+  @keyframes breathe{50%{transform:scale(1.08);opacity:.8}}
+  .card>*{position:relative}
+  h1{margin:0;font-size:1.35rem;font-weight:700;line-height:1.3;font-style:italic}
+  .sub{margin:.25rem 0 1.5rem;font-size:.875rem;color:#868e96}
+  .hint{margin:0 0 1rem;font-size:.9rem;color:#495057}
+  .btn{display:flex;align-items:center;justify-content:center;gap:.6rem;width:100%;padding:.65rem 1rem;border:1px solid #dee2e6;border-radius:1rem;
+       background:#fff;color:#212529;font:inherit;font-size:.95rem;font-weight:500;text-decoration:none;cursor:pointer;transition:background .15s,transform .15s}
+  .btn:hover{background:#f8f9fa;transform:translateY(-1px)}
+  .error{margin:0 0 1rem;padding:.6rem .8rem;border:1px solid #ffc9c9;border-radius:.75rem;background:#fff5f5;color:#c92a2a;font-size:.85rem}
+  form{margin-top:1.5rem;padding-top:1.25rem;border-top:1px dashed #e9ecef}
+  small{display:block;margin-bottom:.5rem;color:#adb5bd;font-size:.75rem}
+  input{width:100%;padding:.6rem .8rem;margin-bottom:.6rem;border:1px solid #dee2e6;border-radius:.75rem;font:inherit;font-size:.9rem}
+  input:focus{outline:2px solid #a5d8ff;border-color:#74c0fc}
+  @media (prefers-reduced-motion:reduce){.card::before{animation:none}.btn{transition:none}}
+</style></head><body>
+<main class="card">
+  <h1>"Conversational Control of a Service Oriented IoT Field"</h1>
+  <div class="sub">Service Design &amp; Engineering @UniTN</div>
   $error
+  <p class="hint">Sign in to see the field and its irrigation.</p>
   <a class="btn" href="$google_url">
     <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
       <path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.716v2.259h2.908c1.702-1.567 2.684-3.875 2.684-6.615z"/>
