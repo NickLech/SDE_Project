@@ -4,7 +4,7 @@ import urllib.request
 from datetime import datetime, timezone
 from functools import partial
 
-from dash import ALL, Input, Output, State, callback, ctx
+from dash import ALL, Input, Output, State, callback, clientside_callback, ctx
 from dash.exceptions import PreventUpdate
 
 import core
@@ -222,3 +222,16 @@ def _identity_me():
             return json.loads(resp.read())
     except Exception:
         return None
+
+
+# Login page: runs in the browser, because server callbacks need a signed-in user.
+clientside_callback(
+    f"""function(search) {{
+        const messages = {json.dumps(auth.MESSAGES)};
+        const message = messages[new URLSearchParams(search || "").get("error")];
+        return [message || "", !message];
+    }}""",
+    Output("login-error", "children"),
+    Output("login-error", "hide"),
+    Input("login-url", "search"),
+)

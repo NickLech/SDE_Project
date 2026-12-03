@@ -5,12 +5,14 @@ from dash_iconify import DashIconify
 from core import RADIUS
 
 
-def header():
+def header(actions=True):
+    """The app bar; the login page uses it with actions=False (title only)."""
     return dmc.Group(
         h="100%", px="md", justify="space-between", wrap="nowrap",
         children=[
             _title(),
-            dmc.Group(gap="sm", wrap="nowrap", children=[_clear_button(), _status_menu(), _user_menu()]),
+            dmc.Group(gap="sm", wrap="nowrap", children=[_clear_button(), _status_menu(), _user_menu()])
+            if actions else None,
         ],
     )
 

@@ -8,11 +8,13 @@ _set_react_version("19.2.4", "19.2.4")
 
 import dash_mantine_components as dmc
 from dash import Dash, dcc, html
+from flask import has_request_context
 from waitress import serve
 
 import auth
 import core
 from components.header import header
+from components.login import login_page
 from components.panels import zone_modal
 from components.toolbar import toolbar
 from components.zone_card import zone_card
@@ -28,6 +30,7 @@ app = Dash(
     enable_mcp=True,
     mcp_path="/_mcp",
     health_endpoint="health",
+    suppress_callback_exceptions=True,     # the login page has none of the dashboard's components
 )
 
 try:
@@ -37,9 +40,17 @@ except ImportError:
     pass
 
 
-def build_layout():
+def serve_layout():
+    if has_request_context() and not auth.claims():
+        page = login_page(auth.GOOGLE_LOGIN_URL, auth.DEV_LOGIN)
+    else:
+        page = dashboard()
+    return dmc.MantineProvider(theme=THEME, children=page)
+
+
+def dashboard():
     zone_cards = [zone_card(zone) for zone in core.ZONES]
-    return dmc.MantineProvider(theme=THEME, children=[
+    return [
         dmc.AppShell(header={"height": 72}, padding="md", children=[
             dmc.AppShellHeader(header(), zIndex=940),   # above the scrim (900), below the modal layer (950)
             dmc.AppShellMain(dmc.Container(size="xl", children=dmc.Stack(gap="md", children=[
@@ -55,11 +66,11 @@ def build_layout():
         html.Div(id="user-scrim", className="scrim", style={"display": "none"}),
         dcc.Store(id="expanded-zone"),
         dcc.Interval(id="tick", interval=core.REFRESH_MS),
-    ])
+    ]
 
 
 auth.install(app.server)
-app.layout = build_layout()
+app.layout = serve_layout
 
 import callbacks  # noqa: E402,F401  (registers all callbacks)
 
