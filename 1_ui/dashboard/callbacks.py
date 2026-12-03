@@ -37,10 +37,11 @@ def _zone_info(zones, zone):
     Output({"type": "zone-facts", "zone": ALL}, "children"),
     Output("conn", "color"),
     Output("status-details", "children"),
+    Output("weather-badge", "children"),
     Input("tick", "n_intervals"),
 )
 def refresh(_n_intervals):
-    """Refresh the zone cards and the connection status from the latest data."""
+    """Refresh the zone cards, the connection status and the weather from the latest data."""
     zones, central_up, wall = core.snapshot()
     zone_ids = [output["id"]["zone"] for output in ctx.outputs_list[0]]
     info = partial(_zone_info, zones)
@@ -53,7 +54,7 @@ def refresh(_n_intervals):
     color = "red" if issues else "green"
     last_update = wall.strftime("%H:%M:%S") if wall else "--:--:--"
 
-    return (*per_zone, color, status_rows(checks, last_update))
+    return (*per_zone, color, status_rows(checks, last_update), weather_badge(core.weather()))
 
 
 def _zone_row(zone, info):
@@ -66,12 +67,22 @@ def _zone_row(zone, info):
 
 
 @callback(
-    Output("weather-badge", "children"),
-    Input("tick", "n_intervals"),
+    Output("weather-city", "error"),
+    Input("weather-city-btn", "n_clicks"),
+    Input("weather-city", "n_submit"),   # Enter key
+    State("weather-city", "value"),
+    prevent_initial_call=True,
 )
-def refresh_weather(_n_intervals):
-    """Show the real weather (OpenWeather, via central) next to the rain selector."""
-    return weather_badge(core.weather())
+def change_city(_n_clicks, _n_submit, city):
+    """Ask the rain service to read the weather of another city (it resolves the coordinates)."""
+    city = (city or "").strip()
+    if not city:
+        return "Enter a city"
+    if not core.connected.is_set():
+        return "Broker offline"
+    # Retained, so the choice survives a restart of the rain service.
+    core.client.publish("field/weather/location", json.dumps({"city": city[:100]}), qos=1, retain=True)
+    return False
 
 
 @callback(

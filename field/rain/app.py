@@ -1,31 +1,34 @@
 """Rain service: real weather from OpenWeather for all zones, single MQTT client.
 
-Env: MQTT_HOST, MQTT_PORT, OPENWEATHER_API_KEY, WEATHER_LAT, WEATHER_LON,
-     WEATHER_POLL_S (600)
+Env: MQTT_HOST, MQTT_PORT, OPENWEATHER_API_KEY, WEATHER_LAT, WEATHER_LON, WEATHER_POLL_S (600)
 
 Topics (QoS 1, retained):
 - field/<zone>/rain/state  {"state": "on"|"off"}          (published here)
 - field/rain/mode          {"mode": "auto"|"dry"|"rain"}  (published by the dashboard)
-- field/weather            {"raining", "description", "temperature", "feels_like", "humidity",
-                            "wind_speed", "clouds", "location", "updated_at"}   (published here)
+- field/weather/location   {"city": "Trento,IT"}           (published by the dashboard)
+- field/weather            {"raining", "description", "temperature", "humidity", "wind_speed",
+                            "location", "lat", "lon", "error", "updated_at"}   (published here)
 
-field/weather always carries the real OpenWeather reading, whatever the mode: the
-dashboard shows it and central serves it (GET /weather) to the dashboard and to the bot.
+Every WEATHER_POLL_S seconds the current weather is read from the OpenWeather "Current
+weather" API and published on field/weather, whatever the mode: the dashboard shows it
+and central serves it (GET /weather) to the dashboard and to the bot. It is raining when
+the condition is thunderstorm (2xx), drizzle (3xx) or rain (5xx), or rain volume is reported.
 
-Every WEATHER_POLL_S seconds the current weather at WEATHER_LAT/WEATHER_LON is read
-from the OpenWeather "Current weather" API. It is raining when the condition code is
-drizzle (3xx), rain (5xx) or thunderstorm (2xx), or when the response reports rain
-volume in the last hour.
+The place starts at WEATHER_LAT/WEATHER_LON. A city sent on field/weather/location is
+resolved with the OpenWeather Geocoding API and used from then on (the topic is retained,
+so it survives restarts). If the city is unknown the place is kept and the last reading is
+republished with an "error" message.
 
-The state is published only in "auto". In "dry"/"rain" the dashboard owns it:
-polling keeps running but nothing is published. Switching back to "auto"
-republishes the last known weather. If the API cannot be reached the last known
-state is kept; until the first successful reading nothing is published.
+rain/state is published only in "auto". In "dry"/"rain" the dashboard owns it: polling
+goes on but rain/state is left alone. Switching back to "auto" republishes the last known
+weather. If the API cannot be reached the last reading is kept; until the first one
+nothing is published.
 """
 import json
 import os
 import signal
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -38,27 +41,46 @@ MQTT_PORT = int(os.environ.get("MQTT_PORT", 1883))
 ZONES = ["zone1", "zone2", "zone3"]
 MODE_TOPIC = "field/rain/mode"
 WEATHER_TOPIC = "field/weather"
+LOCATION_TOPIC = "field/weather/location"
 
 API_KEY = os.environ.get("OPENWEATHER_API_KEY", "").strip()
 LAT = os.environ.get("WEATHER_LAT", "").strip()
 LON = os.environ.get("WEATHER_LON", "").strip()
 POLL_S = int(os.environ.get("WEATHER_POLL_S", 600))
 API_URL = "https://api.openweathermap.org/data/2.5/weather"
+GEO_URL = "https://api.openweathermap.org/geo/1.0/direct"
+MAX_CITY_LEN = 100
 HTTP_TIMEOUT_S = 10
 
 TICK_S = 5
-POLL_TICKS = max(1, POLL_S // TICK_S)
 
 
-def fetch_weather():
-    """Return the current weather as a dict, or None if the reading failed."""
-    query = urllib.parse.urlencode({"lat": LAT, "lon": LON, "appid": API_KEY, "units": "metric"})
+def _get_json(url, params, what):
+    """GET a JSON document; None on any failure. The URL (so the key) is never printed."""
     try:
-        with urllib.request.urlopen(f"{API_URL}?{query}", timeout=HTTP_TIMEOUT_S) as resp:
-            data = json.load(resp)
+        with urllib.request.urlopen(f"{url}?{urllib.parse.urlencode(params)}", timeout=HTTP_TIMEOUT_S) as resp:
+            return json.load(resp)
     except (urllib.error.URLError, OSError, ValueError) as exc:
-        # The URL (and so the key) is not printed on purpose.
-        print(f"weather: request failed ({type(exc).__name__}: {getattr(exc, 'reason', exc)})")
+        print(f"{what}: request failed ({type(exc).__name__}: {getattr(exc, 'reason', exc)})")
+        return None
+
+
+def geocode(city):
+    """Return (lat, lon, name) for a city name, or None if it is unknown or the call failed."""
+    data = _get_json(GEO_URL, {"q": city, "limit": 1, "appid": API_KEY}, "geocoding")
+    if not data or not isinstance(data, list) or not isinstance(data[0], dict):
+        return None
+    place = data[0]
+    if "lat" not in place or "lon" not in place:
+        return None
+    name = ", ".join(x for x in (place.get("name"), place.get("country")) if x)
+    return place["lat"], place["lon"], name or city
+
+
+def fetch_weather(lat, lon):
+    """Return the current weather as a dict, or None if the reading failed."""
+    data = _get_json(API_URL, {"lat": lat, "lon": lon, "appid": API_KEY, "units": "metric"}, "weather")
+    if not isinstance(data, dict):
         return None
     conditions = [w for w in data.get("weather", []) if isinstance(w, dict)]
     main, wind = data.get("main") or {}, data.get("wind") or {}
@@ -68,11 +90,12 @@ def fetch_weather():
         "raining": raining,
         "description": ", ".join(w.get("description", "?") for w in conditions) or None,
         "temperature": main.get("temp"),
-        "feels_like": main.get("feels_like"),
         "humidity": main.get("humidity"),
         "wind_speed": wind.get("speed"),
-        "clouds": (data.get("clouds") or {}).get("all"),
         "location": data.get("name") or None,
+        "lat": lat,
+        "lon": lon,
+        "error": None,
         "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     print(f"weather: {weather['description'] or 'n/a'}, {weather['temperature']}C -> "
@@ -82,9 +105,11 @@ def fetch_weather():
 
 class Rain:
     def __init__(self):
-        self.ticks = POLL_TICKS            # poll immediately on the first step
-        self.raining = None                # last known weather; None until the first reading
-        self.weather = None                # last full reading, republished on reconnect
+        self.lat, self.lon = LAT, LON      # current place; changed by field/weather/location
+        self.pending_city = None           # city asked for, resolved by step() (never in the MQTT thread)
+        self.next_poll = 0.0               # monotonic time of the next reading: now
+        self.wake = threading.Event()      # cuts the wait short when a city arrives
+        self.weather = None                # last reading; None until the first one
         # None until the retained mode arrives; step() falls back to "auto".
         self.mode = None
         # on_message runs on the MQTT thread, step() on the main thread.
@@ -102,14 +127,14 @@ class Rain:
         )
 
     def publish_all(self):
-        if self.raining is None:           # no reading yet: nothing to say
+        if self.weather is None:           # no reading yet: nothing to say
             return
-        state = "on" if self.raining else "off"
+        state = "on" if self.weather["raining"] else "off"
         for zone in ZONES:
             self.publish_state(zone, state)
 
     def on_connect(self, client, userdata, flags, reason_code, properties):
-        client.subscribe(MODE_TOPIC, qos=1)
+        client.subscribe([(MODE_TOPIC, 1), (LOCATION_TOPIC, 1)])
         with self.lock:
             if self.weather:
                 self.publish_weather(self.weather)
@@ -118,6 +143,8 @@ class Rain:
                 self.publish_all()
 
     def on_message(self, client, userdata, msg):
+        if msg.topic == LOCATION_TOPIC:
+            return self.on_location(msg)
         try:
             mode = json.loads(msg.payload).get("mode")
         except (ValueError, AttributeError):
@@ -130,13 +157,44 @@ class Rain:
             if mode == "auto":
                 self.publish_all()  # realign with the real weather
 
+    def on_location(self, msg):
+        try:
+            city = json.loads(msg.payload).get("city")
+        except (ValueError, AttributeError):
+            return
+        if not isinstance(city, str) or not city.strip():
+            return
+        with self.lock:
+            self.pending_city = city.strip()[:MAX_CITY_LEN]
+        self.wake.set()
+
+    def change_city(self, city):
+        """Resolve a city; on success switch place and read now, otherwise report the error."""
+        found = geocode(city)
+        with self.lock:
+            if found:
+                self.lat, self.lon, name = found
+                self.next_poll = 0.0
+                print(f"location: {name} ({self.lat}, {self.lon})")
+            else:
+                print(f"location: {city!r} not found, keeping ({self.lat}, {self.lon})")
+                if self.weather:
+                    self.weather = {**self.weather, "error": f"City not found: {city}"}
+                    self.publish_weather(self.weather)
+
     def step(self):
-        # The HTTP call happens outside the lock so the MQTT thread is never blocked.
-        self.ticks += 1
+        # HTTP calls happen outside the lock so the MQTT thread is never blocked.
+        with self.lock:
+            city, self.pending_city = self.pending_city, None
+        if city:
+            self.change_city(city)
+
         weather = None
-        if self.ticks >= POLL_TICKS:
-            self.ticks = 0
-            weather = fetch_weather()
+        if time.monotonic() >= self.next_poll:
+            with self.lock:
+                lat, lon = self.lat, self.lon
+            weather = fetch_weather(lat, lon)
+            self.next_poll = time.monotonic() + (POLL_S if weather else min(POLL_S, 30))
 
         with self.lock:
             if self.mode is None:  # no retained mode received: default to auto
@@ -144,26 +202,27 @@ class Rain:
                 self.publish_all()
 
             if weather is not None:
+                changed = self.weather is None or weather["raining"] != self.weather["raining"]
                 self.weather = weather
                 self.publish_weather(weather)
-            raining = None if weather is None else weather["raining"]
-            if raining is not None and raining != self.raining:
-                self.raining = raining
-                print(f"rain {'ON' if raining else 'OFF'} (mode={self.mode})")
-                if self.mode == "auto":  # manual modes: polling goes on, nothing is published
-                    self.publish_all()
+                if changed:
+                    print(f"rain {'ON' if weather['raining'] else 'OFF'} (mode={self.mode})")
+                    if self.mode == "auto":  # manual modes: polling goes on, nothing is published
+                        self.publish_all()
 
     def run(self, stop):
         # Async connect: the service starts even if the broker is not up yet.
         self.client.connect_async(MQTT_HOST, MQTT_PORT)
         self.client.loop_start()
-        print(f"rain started: {ZONES}, OpenWeather at ({LAT}, {LON}) every {POLL_TICKS * TICK_S}s")
-        while not stop.wait(TICK_S):
-            self.step()
+        print(f"rain started: {ZONES}, OpenWeather at ({LAT}, {LON}) every {POLL_S}s")
+        while not stop.is_set():
+            self.wake.wait(TICK_S)
+            self.wake.clear()
+            if not stop.is_set():
+                self.step()
         with self.lock:
             # On shutdown reset to "off" only if we own the state (auto).
             if self.mode in (None, "auto"):
-                self.raining = False
                 for zone in ZONES:
                     self.publish_state(zone, "off").wait_for_publish(2)
         self.client.loop_stop()
@@ -174,9 +233,15 @@ def main():
     if not (API_KEY and LAT and LON):
         raise SystemExit("OPENWEATHER_API_KEY, WEATHER_LAT and WEATHER_LON must be set in .env")
     stop = threading.Event()
-    signal.signal(signal.SIGTERM, lambda *_: stop.set())
-    signal.signal(signal.SIGINT, lambda *_: stop.set())
-    Rain().run(stop)
+    rain = Rain()
+
+    def shutdown(*_):
+        stop.set()
+        rain.wake.set()
+
+    signal.signal(signal.SIGTERM, shutdown)
+    signal.signal(signal.SIGINT, shutdown)
+    rain.run(stop)
 
 
 if __name__ == "__main__":
