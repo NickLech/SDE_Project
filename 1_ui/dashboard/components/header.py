@@ -1,4 +1,4 @@
-import dash_mantine_components as dmc
+﻿import dash_mantine_components as dmc
 from dash import html
 from dash_iconify import DashIconify
 
@@ -10,7 +10,7 @@ def header():
         h="100%", px="md", justify="space-between", wrap="nowrap",
         children=[
             _title(),
-            dmc.Group(gap="sm", wrap="nowrap", children=[_clear_button(), _status_menu(), _logout_button()]),
+            dmc.Group(gap="sm", wrap="nowrap", children=[_clear_button(), _status_menu(), _user_menu()]),
         ],
     )
 
@@ -32,15 +32,53 @@ def _clear_button():
     )
 
 
-def _logout_button():
-    # ActionIcon has no href, so the link wraps it. /logout is handled by auth.py.
-    return dmc.Tooltip(
-        label="Sign out",
-        children=html.A(href="/logout", style={"display": "flex"}, children=dmc.ActionIcon(
-            DashIconify(icon="tabler:logout", width=20),
-            variant="default", radius="xl", size="lg",
-        )),
-    )
+def _user_menu():
+    # ActionIcon has no href; the popover is a Paper like the status one, and the
+    # /logout link is handled by auth.py.
+    return dmc.Box(pos="relative", children=[
+        dmc.ActionIcon(
+            dmc.Text("?", fw=700, size="md"),
+            id="user-menu-btn", variant="light", color="gray", radius="xl", size="lg",
+        ),
+        dmc.Paper(
+            id="user-details", withBorder=True, shadow="md", radius=RADIUS, p="sm",
+            display="none", pos="absolute", right=0, top="calc(100% + 10px)", w="280px",
+            style={"zIndex": 1000},
+            children=dmc.Text("loading…", size="sm", c="dimmed"),
+        ),
+    ])
+
+
+def user_panel(claims):
+    rows = [
+        dmc.Group(gap="md", wrap="nowrap", align="center", children=[
+            dmc.Avatar(name=(claims.get("display_name") or claims.get("email", "?"))[:1].upper(),
+                       variant="light", size="lg"),
+            dmc.Stack(gap={"xs": 2}, children=[
+                dmc.Text(claims.get("display_name") or claims.get("email", "Unknown user"),
+                         size="sm", fw=700),
+                dmc.Text(claims.get("email", ""), size="xs", c="dimmed")
+                        if claims.get("display_name") else None,
+            ]),
+        ]),
+        dmc.Divider(my="xs"),
+        _info_row("Role", claims.get("role", "-")),
+        _info_row("Expires", claims.get("expires_in", "-")),
+        dmc.Divider(my="xs"),
+        html.A(href="/logout", style={"textDecoration": "none"},
+               children=dmc.Button(
+                   "Sign out", fullWidth=True, variant="light", color="red",
+                   leftSection=DashIconify(icon="tabler:logout", width=16),
+               )),
+    ]
+    return dmc.Stack(gap="xs", children=rows)
+
+
+def _info_row(label, value):
+    return dmc.Group(justify="space-between", wrap="nowrap", gap="sm", children=[
+        dmc.Text(label, size="xs", c="dimmed"),
+        dmc.Text(value, size="xs", fw=500),
+    ])
 
 
 def _status_menu():
@@ -52,7 +90,7 @@ def _status_menu():
         dmc.Paper(
             id="status-details", withBorder=True, shadow="md", radius=RADIUS, p="sm",
             display="none", pos="absolute", right=0, top="calc(100% + 10px)", w="360px",
-            style={"zIndex": 1000},     # above the click-catcher scrim (900)
+            style={"zIndex": 1000},
             children=dmc.Text("waiting for data…", size="sm"),
         ),
     ])

@@ -41,7 +41,7 @@ def build_layout():
     zone_cards = [zone_card(zone) for zone in core.ZONES]
     return dmc.MantineProvider(theme=THEME, children=[
         dmc.AppShell(header={"height": 72}, padding="md", children=[
-            dmc.AppShellHeader(header()),
+            dmc.AppShellHeader(header(), zIndex=940),   # above the scrim (900), below the modal layer (950)
             dmc.AppShellMain(dmc.Container(size="xl", children=dmc.Stack(gap="md", children=[
                 toolbar(),
                 dmc.SimpleGrid(cols={"base": 1, "md": 2, "xl": 3}, children=zone_cards),
@@ -52,6 +52,7 @@ def build_layout():
         # Transparent full-screen layer behind the status popover: clicking it closes it.
         # See `.scrim` in dashboard.css and toggle_status() in callbacks.py.
         html.Div(id="scrim", className="scrim", style={"display": "none"}),
+        html.Div(id="user-scrim", className="scrim", style={"display": "none"}),
         dcc.Store(id="expanded-zone"),
         dcc.Interval(id="tick", interval=core.REFRESH_MS),
     ])

@@ -1,4 +1,6 @@
 import json
+import time
+import urllib.request
 from datetime import datetime, timezone
 from functools import partial
 
@@ -6,7 +8,10 @@ from dash import ALL, Input, Output, State, callback, ctx
 from dash.exceptions import PreventUpdate
 
 import core
-from components.header import status_rows
+import auth
+from flask import request
+import dash_mantine_components as dmc
+from components.header import status_rows, user_panel
 from components.zone_card import decision_row, modal_title, weather_class, zone_facts, zone_hero
 from viewmodel import (chart_props, chart_series, health_checks,
                        sprinkler_state)
@@ -141,19 +146,84 @@ def _publish_rain_mode(mode):
 @callback(
     Output("status-details", "display"),
     Output("scrim", "style"),
+    Output("user-details", "display"),
+    Output("user-scrim", "style"),
     Input("conn", "n_clicks"),
     Input("scrim", "n_clicks"),
+    Input("user-menu-btn", "n_clicks"),
+    Input("user-scrim", "n_clicks"),
     State("status-details", "display"),
+    State("user-details", "display"),
     prevent_initial_call=True,
 )
-def toggle_status(_conn, _scrim, status_display):
-    """Toggle the status panel; an outside click closes it."""
+def toggle_popover(_conn, _scrim, _btn, _user_scrim, status_display, user_display):
+    """Open a popover on its button's click; an outside click closes it. One at a time."""
     status_open = status_display not in (None, "none")
+    user_open = user_display not in (None, "none")
 
-    if ctx.triggered_id == "conn":
+    trigger = ctx.triggered_id
+    if trigger == "conn":
         status_open = not status_open
-    elif ctx.triggered_id == "scrim":
+        user_open = False
+    elif trigger == "scrim":
         status_open = False
+    elif trigger == "user-menu-btn":
+        user_open = not user_open
+        status_open = False
+    elif trigger == "user-scrim":
+        user_open = False
 
-    display = "block" if status_open else "none"
-    return display, {"display": display}
+    return (
+        "block" if status_open else "none", {"display": "block" if status_open else "none"},
+        "block" if user_open else "none", {"display": "block" if user_open else "none"},
+    )
+
+
+@callback(
+    Output("user-details", "children"),
+    Output("user-menu-btn", "children"),
+    Input("tick", "n_intervals"),
+)
+def render_user(_n_intervals):
+    """Populate the account panel and the trigger letter with the current user."""
+    claims = _user_claims()
+    trigger = dmc.Text(
+        (claims.get("display_name") or claims.get("email", "?"))[:1].upper(), fw=700, size="md"
+    )
+    return user_panel(claims), trigger
+
+
+def _user_claims():
+    data = auth.claims() or {}
+    exp = data.get("exp")
+    remaining = max(0, exp - time.time()) if exp else None
+    expires_in = "-"
+    if remaining is not None:
+        h, rem = divmod(int(remaining), 3600)
+        m = rem // 60
+        expires_in = f"{h}h {m}m" if h else f"{m}m"
+
+    me = _identity_me()
+    email = (me or {}).get("email") or data.get("email", "")
+    return {
+        "display_name": (me or {}).get("display_name"),
+        "email": email,
+        "role": (me or {}).get("role") or data.get("role", "-"),
+        "expires_in": expires_in,
+    }
+
+
+def _identity_me():
+    token = auth.token_from(request.headers.get("Authorization"), request.cookies.get("session"))
+    if not token:
+        return None
+    req = urllib.request.Request(
+        auth.IDENTITY_URL + "/users/me",
+        headers={"Authorization": f"Bearer {token}"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=2) as resp:
+            return json.loads(resp.read())
+    except Exception:
+        return None
