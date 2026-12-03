@@ -1,6 +1,8 @@
 """HTTP API read by the dashboard (JSON format unchanged):
   GET /health          -> {"status": "ok", "mqtt": bool}
-  GET /zones           -> {"timestamp", "links", "zones": {<zone>: {...}}}
+  GET /zones           -> {"timestamp", "links", "weather", "zones": {<zone>: {...}}}
+  GET /weather         -> last OpenWeather reading (rain, temperature, humidity, wind...),
+                          also read by the LLM bot; 503 until the first reading
   GET /zones/<zone>    -> one zone, with "zone", "timestamp" and "links" added
 """
 import json
@@ -19,6 +21,11 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, {"status": "ok", "mqtt": state.connected.is_set()})
         elif view is None:
             self.reply(503, {"error": "not ready"})
+        elif parts == ["weather"]:
+            if view["weather"] is None:
+                self.reply(503, {"error": "no weather reading yet"})
+            else:
+                self.reply(200, view["weather"])
         elif parts == ["zones"]:
             self.reply(200, view)
         elif len(parts) == 2 and parts[0] == "zones" and parts[1] in ZONES:

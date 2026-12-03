@@ -28,6 +28,8 @@ log = logging.getLogger("central.comms")
 #   sprinkler/cmd             {"action": "on" | "off", "duration_s": N}
 #                             central adds "source": "central" to its own commands
 #   rain/state                {"state": "on" | "off"}
+# Plus, outside the zones:
+#   field/weather             OpenWeather reading from the rain service (retained)
 
 def on_connect(client, userdata, flags, reason_code, properties):
     log.info("connected to broker (%s)", reason_code)
@@ -39,6 +41,7 @@ def on_connect(client, userdata, flags, reason_code, properties):
         ("field/+/sprinkler/status", 1),
         ("field/+/sprinkler/cmd", 1),
         ("field/+/rain/state", 1),
+        ("field/weather", 1),
     ])
     state.connected.set()
 
@@ -51,6 +54,15 @@ def on_disconnect(client, userdata, flags, reason_code, properties):
 def on_message(client, userdata, msg):
     now = time.monotonic()
     parts = msg.topic.split("/")
+    if msg.topic == "field/weather":
+        try:
+            data = json.loads(msg.payload)
+        except ValueError:
+            return
+        if isinstance(data, dict):
+            with lock:
+                state.weather = data
+        return
     if len(parts) < 4 or parts[0] != "field" or parts[1] not in ZONES:
         return
     zone, kind = parts[1], parts[2]

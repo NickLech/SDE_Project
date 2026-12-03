@@ -12,6 +12,7 @@ import auth
 from flask import request
 import dash_mantine_components as dmc
 from components.header import status_rows, user_panel
+from components.toolbar import weather_badge
 from components.zone_card import decision_row, modal_title, weather_class, zone_facts, zone_hero
 from viewmodel import (chart_props, chart_series, health_checks,
                        sprinkler_state)
@@ -62,6 +63,15 @@ def _zone_row(zone, info):
         weather_class(info), color, variant, "sp-pulse" if pulse else "",
         zone_hero(info), data, lines, areas, decision_row(info), zone_facts(zone, info),
     )
+
+
+@callback(
+    Output("weather-badge", "children"),
+    Input("tick", "n_intervals"),
+)
+def refresh_weather(_n_intervals):
+    """Show the real weather (OpenWeather, via central) next to the rain selector."""
+    return weather_badge(core.weather())
 
 
 @callback(

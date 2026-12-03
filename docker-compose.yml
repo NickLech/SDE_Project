@@ -58,14 +58,15 @@ services:
       - "5021:5001"
       - "5022:5002"
 
-  # ---- Rain: one service for all zones ----
+  # ---- Rain: real weather from OpenWeather, one service for all zones ----
   rain:
     build: ./field/rain
     environment:
       MQTT_HOST: broker
-      RAIN_MIN_S: "120"
-      RAIN_MAX_S: "300"
-      RAIN_DURATION_S: "30"
+      OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:?set OPENWEATHER_API_KEY in .env}
+      WEATHER_LAT: ${WEATHER_LAT:?set WEATHER_LAT in .env}
+      WEATHER_LON: ${WEATHER_LON:?set WEATHER_LON in .env}
+      WEATHER_POLL_S: ${WEATHER_POLL_S:-600}
     depends_on:
       broker:
         condition: service_healthy
