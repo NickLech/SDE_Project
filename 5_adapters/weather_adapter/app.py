@@ -1,4 +1,4 @@
-"""Rain service: real weather from OpenWeather for all zones, single MQTT client.
+"""Weather adapter (formerly the rain service): real weather from OpenWeather for all zones, single MQTT client.
 
 Env: MQTT_HOST, MQTT_PORT, OPENWEATHER_API_KEY, WEATHER_LAT, WEATHER_LON, WEATHER_POLL_S (600)
 

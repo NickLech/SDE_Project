@@ -58,9 +58,9 @@ services:
       - "5021:5001"
       - "5022:5002"
 
-  # ---- Rain: real weather from OpenWeather, one service for all zones ----
-  rain:
-    build: ./field/rain
+  # ---- Weather adapter: real weather from OpenWeather, publishes rain state for all zones ----
+  weather_adapter:
+    build: ./5_adapters/weather_adapter
     environment:
       MQTT_HOST: broker
       OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:?set OPENWEATHER_API_KEY in .env}

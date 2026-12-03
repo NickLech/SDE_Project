@@ -29,7 +29,7 @@ log = logging.getLogger("central.comms")
 #                             central adds "source": "central" to its own commands
 #   rain/state                {"state": "on" | "off"}
 # Plus, outside the zones:
-#   field/weather             OpenWeather reading from the rain service (retained)
+#   field/weather             OpenWeather reading from the weather adapter (retained)
 
 def on_connect(client, userdata, flags, reason_code, properties):
     log.info("connected to broker (%s)", reason_code)

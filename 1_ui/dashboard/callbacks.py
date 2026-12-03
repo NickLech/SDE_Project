@@ -74,13 +74,13 @@ def _zone_row(zone, info):
     prevent_initial_call=True,
 )
 def change_city(_n_clicks, _n_submit, city):
-    """Ask the rain service to read the weather of another city (it resolves the coordinates)."""
+    """Ask the weather adapter to read the weather of another city (it resolves the coordinates)."""
     city = (city or "").strip()
     if not city:
         return "Enter a city"
     if not core.connected.is_set():
         return "Broker offline"
-    # Retained, so the choice survives a restart of the rain service.
+    # Retained, so the choice survives a restart of the weather adapter.
     core.client.publish("field/weather/location", json.dumps({"city": city[:100]}), qos=1, retain=True)
     return False
 
