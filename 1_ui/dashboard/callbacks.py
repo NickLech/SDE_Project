@@ -34,7 +34,6 @@ def _zone_info(zones, zone):
     Output({"type": "zone-chart", "zone": ALL}, "referenceAreas"),
     Output({"type": "zone-decision", "zone": ALL}, "children"),
     Output({"type": "zone-facts", "zone": ALL}, "children"),
-    Output("conn", "children"),
     Output("conn", "color"),
     Output("status-details", "children"),
     Input("tick", "n_intervals"),
@@ -50,14 +49,10 @@ def refresh(_n_intervals):
 
     checks = health_checks(zone_ids, info, central_up, core.connected.is_set())
     issues = sum(not ok for _, ok, _ in checks)
-    # The button stays compact: the timestamp is in the status panel.
-    if issues:
-        label, color = f"{issues} issue{'s' if issues > 1 else ''}", "red"
-    else:
-        label, color = "LIVE", "green"
+    color = "red" if issues else "green"
     last_update = wall.strftime("%H:%M:%S") if wall else "--:--:--"
 
-    return (*per_zone, label, color, status_rows(checks, last_update))
+    return (*per_zone, color, status_rows(checks, last_update))
 
 
 def _zone_row(zone, info):

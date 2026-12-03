@@ -83,9 +83,9 @@ def _info_row(label, value):
 
 def _status_menu():
     return dmc.Box(pos="relative", children=[
-        dmc.Button(
-            "···", id="conn", color="gray", variant="light", radius="xl", size="compact-md",
-            leftSection=DashIconify(icon="tabler:circle-chevron-down", width=16),
+        dmc.ActionIcon(
+            DashIconify(icon="tabler:circle-chevron-down", width=20),
+            id="conn", variant="light", color="gray", radius="xl", size="lg",
         ),
         dmc.Paper(
             id="status-details", withBorder=True, shadow="md", radius=RADIUS, p="sm",

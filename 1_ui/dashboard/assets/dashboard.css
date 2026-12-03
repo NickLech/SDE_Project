@@ -247,3 +247,9 @@ body::before {
   inset: 0;
   z-index: 950;
 }
+/* The header (z 940) sits above the main area, but a Tooltip portaled to <body>
+   gets Mantine's default popover z-index and can still land under sticky
+   toolbar content; force the tooltip layer well above everything else. */
+.mantine-Tooltip-tooltip {
+  z-index: 2000 !important;
+}
