@@ -5,11 +5,17 @@
 """
 import jwt
 from fastapi import Depends, HTTPException, Request
+from fastapi.security import HTTPBearer
 
 from common.tokens import COOKIE_NAME, RANK, decode_token, token_from
 
 
-def get_principal(request: Request):
+# Only declares the scheme, so the Swagger UI (/docs) shows an "Authorize" button;
+# the token is still read by token_from() below (Bearer header, then session cookie).
+bearer = HTTPBearer(auto_error=False, description="User or service JWT")
+
+
+def get_principal(request: Request, _=Depends(bearer)):
     token = token_from(request.headers.get("authorization"), request.cookies.get(COOKIE_NAME))
     if not token:
         raise HTTPException(401, "missing token")
