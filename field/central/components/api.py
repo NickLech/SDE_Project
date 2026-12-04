@@ -1,6 +1,6 @@
 """HTTP API read by the dashboard (JSON format unchanged):
   GET /health          -> {"status": "ok", "mqtt": bool}
-  GET /zones           -> {"timestamp", "links", "weather", "zones": {<zone>: {...}}}
+  GET /zones           -> {"timestamp", "links", "weather", "field_weather", "zones": {<zone>: {...}}}
   GET /weather         -> last OpenWeather reading (rain, temperature, humidity, wind...),
                           also read by the LLM bot; 503 until the first reading
   GET /zones/<zone>    -> one zone, with "zone", "timestamp" and "links" added

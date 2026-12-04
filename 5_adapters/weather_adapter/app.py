@@ -8,18 +8,24 @@ Topics (QoS 1, retained):
 - field/weather/location   {"city": "Trento,IT"}           (published by the dashboard)
 - field/weather            {"raining", "description", "temperature", "humidity", "wind_speed",
                             "location", "lat", "lon", "error", "updated_at"}   (published here)
+                           weather SHOWN on the dashboard: follows the searched city
+- field/weather/field      same payload, for the FIXED field place WEATHER_LAT/WEATHER_LON
+                           (published here): read by the temperature and humidity sensors,
+                           and the source of rain/state
 
 Every WEATHER_POLL_S seconds the current weather is read from the OpenWeather "Current
-weather" API and published on field/weather, whatever the mode: the dashboard shows it
-and central serves it (GET /weather) to the dashboard and to the bot. It is raining when
+weather" API for the field place (field/weather/field) and for the displayed place
+(field/weather), whatever the mode: the dashboard shows the latter and central serves it
+(GET /weather) to the dashboard and to the bot. It is raining when
 the condition is thunderstorm (2xx), drizzle (3xx) or rain (5xx), or rain volume is reported.
 
-The place starts at WEATHER_LAT/WEATHER_LON. A city sent on field/weather/location is
-resolved with the OpenWeather Geocoding API and used from then on (the topic is retained,
-so it survives restarts). If the city is unknown the place is kept and the last reading is
-republished with an "error" message.
+The field place is always WEATHER_LAT/WEATHER_LON and never changes. The displayed place
+starts there; a city sent on field/weather/location is resolved with the OpenWeather
+Geocoding API and used for the display from then on (the topic is retained, so it survives
+restarts). If the city is unknown the displayed place is kept and the last reading is
+republished with an "error" message. The city never affects sensors or rain/state.
 
-rain/state is published only in "auto". In "dry"/"rain" the dashboard owns it: polling
+rain/state follows the field place and is published only in "auto". In "dry"/"rain" the dashboard owns it: polling
 goes on but rain/state is left alone. Switching back to "auto" republishes the last known
 weather. If the API cannot be reached the last reading is kept; until the first one
 nothing is published.
@@ -42,6 +48,7 @@ ZONES = ["zone1", "zone2", "zone3"]
 MODE_TOPIC = "field/rain/mode"
 WEATHER_TOPIC = "field/weather"
 LOCATION_TOPIC = "field/weather/location"
+FIELD_TOPIC = "field/weather/field"
 
 API_KEY = os.environ.get("OPENWEATHER_API_KEY", "").strip()
 LAT = os.environ.get("WEATHER_LAT", "").strip()
@@ -77,9 +84,9 @@ def geocode(city):
     return place["lat"], place["lon"], name or city
 
 
-def fetch_weather(lat, lon):
+def fetch_weather(lat, lon, label="weather"):
     """Return the current weather as a dict, or None if the reading failed."""
-    data = _get_json(API_URL, {"lat": lat, "lon": lon, "appid": API_KEY, "units": "metric"}, "weather")
+    data = _get_json(API_URL, {"lat": lat, "lon": lon, "appid": API_KEY, "units": "metric"}, label)
     if not isinstance(data, dict):
         return None
     conditions = [w for w in data.get("weather", []) if isinstance(w, dict)]
@@ -98,22 +105,25 @@ def fetch_weather(lat, lon):
         "error": None,
         "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
-    print(f"weather: {weather['description'] or 'n/a'}, {weather['temperature']}C -> "
+    print(f"{label}: {weather['description'] or 'n/a'}, {weather['temperature']}C -> "
           f"{'rain' if raining else 'dry'}")
     return weather
 
 
 class Rain:
     def __init__(self):
-        self.lat, self.lon = LAT, LON      # current place; changed by field/weather/location
+        self.lat, self.lon = float(LAT), float(LON)  # displayed place; changed by field/weather/location
         self.pending_city = None           # city asked for, resolved by step() (never in the MQTT thread)
-        self.next_poll = 0.0               # monotonic time of the next reading: now
+        self.next_poll = 0.0               # monotonic time of the next displayed-place reading: now
+        self.next_field_poll = 0.0         # same, for the fixed field place
+        self.field_weather = None          # last field-place reading; drives sensors and rain/state
         self.wake = threading.Event()      # cuts the wait short when a city arrives
-        self.weather = None                # last reading; None until the first one
+        self.weather = None                # last displayed-place reading; None until the first one
         # None until the retained mode arrives; step() falls back to "auto".
         self.mode = None
         # on_message runs on the MQTT thread, step() on the main thread.
         self.lock = threading.Lock()
+        self.field_lat, self.field_lon = self.lat, self.lon  # fixed sensor place, from .env
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="rain-service")
         self.client.on_connect = self.on_connect
         self.client.on_message = self.on_message
@@ -126,10 +136,13 @@ class Rain:
             f"field/{zone}/rain/state", json.dumps({"state": state}), qos=1, retain=True
         )
 
+    def publish_field(self, weather):
+        self.client.publish(FIELD_TOPIC, json.dumps(weather), qos=1, retain=True)
+
     def publish_all(self):
-        if self.weather is None:           # no reading yet: nothing to say
+        if self.field_weather is None:     # no reading yet: nothing to say
             return
-        state = "on" if self.weather["raining"] else "off"
+        state = "on" if self.field_weather["raining"] else "off"
         for zone in ZONES:
             self.publish_state(zone, state)
 
@@ -138,6 +151,8 @@ class Rain:
         with self.lock:
             if self.weather:
                 self.publish_weather(self.weather)
+            if self.field_weather:
+                self.publish_field(self.field_weather)
             # Republish only if already in auto; otherwise on_message / step() decides.
             if self.mode == "auto":
                 self.publish_all()
@@ -189,26 +204,39 @@ class Rain:
         if city:
             self.change_city(city)
 
-        weather = None
-        if time.monotonic() >= self.next_poll:
+        now = time.monotonic()
+        field = None
+        if now >= self.next_field_poll:
+            field = fetch_weather(self.field_lat, self.field_lon, "field")
+            self.next_field_poll = now + (POLL_S if field else min(POLL_S, 30))
+
+        shown = None
+        if now >= self.next_poll:
             with self.lock:
                 lat, lon = self.lat, self.lon
-            weather = fetch_weather(lat, lon)
-            self.next_poll = time.monotonic() + (POLL_S if weather else min(POLL_S, 30))
+            if (lat, lon) == (self.field_lat, self.field_lon):
+                shown = field or self.field_weather  # same place: no second API call
+            else:
+                shown = fetch_weather(lat, lon, "display")
+            self.next_poll = now + (POLL_S if shown else min(POLL_S, 30))
 
         with self.lock:
             if self.mode is None:  # no retained mode received: default to auto
                 self.mode = "auto"
                 self.publish_all()
 
-            if weather is not None:
-                changed = self.weather is None or weather["raining"] != self.weather["raining"]
-                self.weather = weather
-                self.publish_weather(weather)
+            if field is not None:
+                changed = self.field_weather is None or field["raining"] != self.field_weather["raining"]
+                self.field_weather = field
+                self.publish_field(field)
                 if changed:
-                    print(f"rain {'ON' if weather['raining'] else 'OFF'} (mode={self.mode})")
+                    print(f"rain {'ON' if field['raining'] else 'OFF'} (mode={self.mode})")
                     if self.mode == "auto":  # manual modes: polling goes on, nothing is published
                         self.publish_all()
+
+            if shown is not None:
+                self.weather = shown
+                self.publish_weather(shown)
 
     def run(self, stop):
         # Async connect: the service starts even if the broker is not up yet.

@@ -141,6 +141,15 @@ def weather():
     return (view or {}).get("weather")
 
 
+def field_place():
+    """City name of the fixed field place (OpenWeather), or None while unknown."""
+    with lock:
+        view, at = _central_view, _central_at
+    if at is None or time.monotonic() - at > CENTRAL_STALE_S:
+        return None
+    return ((view or {}).get("field_weather") or {}).get("location")
+
+
 def start():
     threading.Thread(target=_poll_central, daemon=True, name="central-poller").start()
     client.connect_async(MQTT_HOST, MQTT_PORT, keepalive=30)

@@ -23,7 +23,8 @@ humid = {}                                    # %RH
 sprinkler = {z: {"state": None, "until": None} for z in ZONES}  # "until": expected end of the current "on"
 sprinkler_status = {z: None for z in ZONES}   # "online" | "offline": liveness, independent of on/off
 rain = {z: None for z in ZONES}               # "on" | "off"
-weather = None                                # last OpenWeather reading (field/weather), or None
+weather = None                                # last OpenWeather reading shown on the dashboard (field/weather), or None
+field_weather = None                          # last reading of the fixed field place (field/weather/field), or None
 
 # ---- Command tracking (from sprinkler/cmd messages)
 cmd_until = {}                                # zone -> expected end of the last "on" command

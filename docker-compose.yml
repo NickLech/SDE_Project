@@ -33,7 +33,6 @@ services:
     environment:
       MQTT_HOST: broker
       ZONE: zone1
-      ZONE_INDEX: "0"
     ports:
       - "5001:5001"
       - "5002:5002"
@@ -43,7 +42,6 @@ services:
     environment:
       MQTT_HOST: broker
       ZONE: zone2
-      ZONE_INDEX: "1"
     ports:
       - "5011:5001"
       - "5012:5002"
@@ -53,7 +51,6 @@ services:
     environment:
       MQTT_HOST: broker
       ZONE: zone3
-      ZONE_INDEX: "2"
     ports:
       - "5021:5001"
       - "5022:5002"
