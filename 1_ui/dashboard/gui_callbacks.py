@@ -14,9 +14,9 @@ from common import localtime
 from common.tokens import RANK
 from components.header import status_rows, user_panel
 from components.login import ERRORS
-from components.schedule_panel import day_marks, day_props, day_timeline, day_title, day_windows, zone_label
+from components.schedule_panel import day_marks, day_props, day_timeline, day_title, day_windows
 from components.toolbar import RAIN_MODE_COLORS, weather_badge
-from components.zone_card import decision_row, modal_title, weather_class, zone_facts, zone_hero, zone_title
+from components.zone_card import decision_row, modal_title, weather_class, zone_facts, zone_hero, zone_name, zone_title
 from viewmodel import chart_props, chart_series, health_checks, sprinkler_state
 
 
@@ -251,23 +251,28 @@ def mark_calendar(opened, month, _refresh):
     Output("schedule-day-timeline", "children"),
     Output("schedule-day-windows", "children"),
     Output("schedule-add", "disabled"),
+    Output("schedule-zones", "data"),
     Input("schedule-modal", "opened"),
     Input("schedule-day", "value"),
     Input("schedule-refresh", "data"),
 )
 def render_day(opened, day, _refresh):
-    """The selected day: one bar per zone and the windows touching it."""
+    """The selected day: one bar per zone and the windows touching it; the zones of the form,
+    named like the cards."""
     if not opened:
         raise PreventUpdate
     today = localtime.now().date().isoformat()
     day = day or today
     can_edit = _can_edit()
+    place = mcp_tools.get_field_status()["field_place"]
+    zones = [{"value": zone, "label": zone_name(zone, place)} for zone in core.ZONES]
     try:
         data = mcp_tools.get_irrigation_schedule(start=day, end=(date.fromisoformat(day) + timedelta(days=1)).isoformat())
     except core.ServiceError as exc:
         error = dmc.Alert(str(exc), color="red", variant="light", radius=core.RADIUS)
-        return day_title(day, today), [], [error], not can_edit
-    return day_title(day, today), day_timeline(data, day), day_windows(data, day, can_edit), not can_edit
+        return day_title(day, today), [], [error], not can_edit, zones
+    return (day_title(day, today), day_timeline(data, day, place), day_windows(data, day, can_edit, place),
+            not can_edit, zones)
 
 
 @callback(
@@ -304,7 +309,8 @@ def add_schedule_window(_n_clicks, zones, mode, repeat, start, end, days, start_
         )
     except core.ServiceError as exc:
         return str(exc), "red", False, no_update
-    names = ", ".join(zone_label(w["zone"]) for w in result["windows"])
+    place = mcp_tools.get_field_status()["field_place"]
+    names = ", ".join(zone_name(w["zone"], place) for w in result["windows"])
     return f"{mode.capitalize()} window added on {names}.", "green", False, (refresh or 0) + 1
 
 
@@ -325,8 +331,8 @@ def delete_schedule_window(_n_clicks, refresh):
         result = mcp_tools.delete_irrigation_window(ctx.triggered_id["window"])
     except core.ServiceError as exc:
         return str(exc), "red", False, no_update
-    window = result["deleted"]
-    return (f"{window['mode'].capitalize()} window of {zone_label(window['zone'])} deleted.",
+    window, place = result["deleted"], mcp_tools.get_field_status()["field_place"]
+    return (f"{window['mode'].capitalize()} window of {zone_name(window['zone'], place)} deleted.",
             "green", False, (refresh or 0) + 1)
 
 

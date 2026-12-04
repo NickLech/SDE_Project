@@ -3,7 +3,7 @@ from dash import html
 from dash_iconify import DashIconify
 
 from core import RADIUS, lock, water_s
-from viewmodel import air_text, chart_series, decision_info, sprinkler_state, spread_text, vpd_text
+from viewmodel import MODES, air_text, chart_series, decision_info, schedule_info, sprinkler_state, spread_text, vpd_text
 
 DECISION_ICONS = {
     "Irrigating": "tabler:droplets",
@@ -70,6 +70,11 @@ def zone_title(zone, place, big=False):
     )
 
 
+def zone_name(zone, place):
+    """The zone as text, like zone_title() shows it: "San Michele all'Adige #2"."""
+    return f"{place or 'Zone'} #{zone.replace('zone', '')}"
+
+
 def _expand_button(zone):
     return dmc.Tooltip(
         label="Fullscreen",
@@ -118,6 +123,11 @@ def decision_row(info, big=False):
     ]
     if detail:
         row.append(dmc.Text(detail, size="sm" if big else "xs", c="dimmed", tt="uppercase"))
+    mode, schedule = schedule_info(info)
+    label, color = MODES[mode]
+    row.append(dmc.Tooltip(label=schedule, boxWrapperProps={"ml": "auto"}, children=dmc.Badge(   # on the right
+        label, color=color.split(".")[0], variant="light", size="lg" if big else "md",
+        leftSection=DashIconify(icon="tabler:calendar-time", width=16 if big else 14))))
     return row
 
 

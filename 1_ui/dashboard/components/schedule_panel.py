@@ -8,19 +8,15 @@ import dash_mantine_components as dmc
 from dash import dcc
 from dash_iconify import DashIconify
 
+from components.zone_card import zone_title
 from core import RADIUS, ZONES
-
-MODES = {"auto": ("Auto", "gray.3"), "suspend": ("Suspend", "red.5"), "irrigate": ("Irrigate", "blue.5")}
+from viewmodel import MODES
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 ABOVE_MODAL = {"zIndex": 1100}     # dropdowns of pickers/selects: above the opened modal (z 950, dashboard.css)
 
 
 def _icon(name, size=18):
     return DashIconify(icon=f"tabler:{name}", width=size)
-
-
-def zone_label(zone):
-    return zone.replace("zone", "Zone #")
 
 
 def schedule_button():
@@ -78,8 +74,7 @@ def _form():
     return dmc.Stack(gap="sm", children=[
         dmc.Grid(align="flex-end", children=[
             col(6, dmc.MultiSelect(id="schedule-zones", label="Zones", placeholder="Pick zones", radius=RADIUS,
-                                   data=[{"value": z, "label": zone_label(z)} for z in ZONES],
-                                   comboboxProps=ABOVE_MODAL)),
+                                   data=[], comboboxProps=ABOVE_MODAL)),     # filled when the modal opens
             col(3, dmc.InputWrapper(label="Mode", children=dmc.SegmentedControl(
                 id="schedule-mode", value="suspend", fullWidth=True, radius=RADIUS,
                 data=[{"value": "suspend", "label": "Suspend"}, {"value": "irrigate", "label": "Irrigate"}]))),
@@ -138,18 +133,18 @@ def day_title(day, today):
     return f"{title} (today)" if day == today else title
 
 
-def day_timeline(schedule, day):
+def day_timeline(schedule, day, place):
     """One bar per zone over the 24 hours of `day`, plus the hour scale."""
     start = datetime.fromisoformat(day)
     end = start + timedelta(days=1)
-    rows = [_zone_bar(zone, schedule["timeline"].get(zone, []), schedule["now"].get(zone, {}), start, end)
+    rows = [_zone_bar(zone, schedule["timeline"].get(zone, []), schedule["now"].get(zone, {}), start, end, place)
             for zone in ZONES]
     scale = dmc.Group(justify="space-between", children=[
         dmc.Text(f"{h:02d}:00", size="xs", c="dimmed") for h in (0, 6, 12, 18, 24)])
     return rows + [scale]
 
 
-def _zone_bar(zone, segments, now, start, end):
+def _zone_bar(zone, segments, now, start, end, place):
     """The zone's modes over the day as sections of one bar; the tooltip lists them with their times."""
     parts = [(seg["mode"], max(_dt(seg["start"]), start), min(_dt(seg["end"]), end)) for seg in segments]
     parts = [(mode, a, b) for mode, a, b in parts if a < b]
@@ -161,7 +156,7 @@ def _zone_bar(zone, segments, now, start, end):
     until = f" until {_when(now['until'])}" if now.get("until") else ""
     return dmc.Stack(gap=6, children=[
         dmc.Group(justify="space-between", wrap="nowrap", children=[
-            dmc.Text(zone_label(zone), size="sm", fw=600),
+            zone_title(zone, place),
             dmc.Text(f"now {current}{until}", size="xs", c="dimmed"),
         ]),
         dmc.Tooltip(label=times, boxWrapperProps={"w": "100%"}, children=bar),   # the box would shrink to 0
@@ -173,7 +168,7 @@ def _when(value):
     return _dt(value).strftime("%a %-d %b %H:%M")
 
 
-def day_windows(schedule, day, can_edit):
+def day_windows(schedule, day, can_edit, place):
     """The windows that touch `day` (each once, even if it occurs twice), with a delete button."""
     start = datetime.fromisoformat(day)
     end = start + timedelta(days=1)
@@ -182,14 +177,14 @@ def day_windows(schedule, day, can_edit):
         if w["window_id"] in seen or not (_dt(w["start"]) < end and _dt(w["end"]) > start):
             continue
         seen.add(w["window_id"])
-        rows.append(_window_row(w, can_edit))
+        rows.append(_window_row(w, can_edit, place))
     if not rows:
         return [dmc.Text("No windows on this day: every zone follows the automatic decision.",
                          size="sm", c="dimmed")]
     return rows
 
 
-def _window_row(w, can_edit):
+def _window_row(w, can_edit, place):
     label, color = MODES[w["mode"]]
     if w["repeat"] == "weekly":
         when = f"{_dt(w['start']):%H:%M} → {_dt(w['end']):%H:%M}"
@@ -202,8 +197,8 @@ def _window_row(w, can_edit):
     return dmc.Paper(withBorder=True, radius=RADIUS, p="sm", children=dmc.Group(
         justify="space-between", align="flex-start", wrap="nowrap", children=[
             dmc.Stack(gap=4, children=[
-                dmc.Group(gap="xs", children=[dmc.Badge(label, color=color.split(".")[0], variant="light", size="sm"),
-                                              dmc.Text(zone_label(w["zone"]), size="sm", fw=600)]),
+                dmc.Group(gap="sm", children=[zone_title(w["zone"], place),
+                                              dmc.Badge(label, color=color.split(".")[0], variant="light")]),
                 dmc.Text(when, size="sm"),
                 dmc.Text(" · ".join(detail), size="xs", c="dimmed"),
             ]),

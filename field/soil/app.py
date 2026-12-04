@@ -35,7 +35,7 @@ KEEPALIVE_S = 10  # short keepalive: the broker fires the Will within seconds of
 INITIAL_MIN, INITIAL_MAX = 45.0, 55.0
 DRY_MIN, DRY_MAX = 1.0, 3.0
 WET_STEP = 10.0
-MIN_MOISTURE, MAX_MOISTURE = 30.0, 85.0
+MIN_MOISTURE, MAX_MOISTURE = 10.0, 85.0
 
 STATUS_TOPIC = f"field/{ZONE}/soil/{SENSOR_ID}/status"
 VALUE_TOPIC = f"field/{ZONE}/soil/{SENSOR_ID}"

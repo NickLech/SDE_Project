@@ -50,7 +50,7 @@ def weather_badge(weather):
     badges = [dmc.Badge(
         dmc.Group(gap=6, wrap="nowrap", align="center", children=[
             _icon("cloud-rain" if raining else "cloud", 16),
-            dmc.Text("--" if temp is None else f"{temp:.1f} °C", size="md", fw=700),
+            dmc.Text("--" if temp is None else f"{temp:.1f} °C", size="md", fw=700, mr="xs"),
             dmc.Text(" · ".join(p for p in parts if p), size="xs", c="dimmed"),
         ]),
         color="cyan" if raining else "blue", variant="light", size="xl",

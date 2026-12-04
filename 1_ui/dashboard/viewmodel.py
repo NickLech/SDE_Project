@@ -6,6 +6,9 @@ from core import SENSOR_IDS, history, lock
 # Wording of the VPD bands reported by central.
 VPD_TEXT = {"low": "too humid", "ok": "ok", "optimal": "optimal", "stress": "too dry"}
 
+# Modes of the irrigation schedule: label and colour (badges use the hue, the schedule bars the shade).
+MODES = {"auto": ("Auto", "gray.3"), "suspend": ("Suspend", "red.5"), "irrigate": ("Irrigate", "blue.5")}
+
 
 def air_text(info):
     air = info.get("air") or {}
@@ -38,8 +41,10 @@ def spread_text(info):
 
 def decision_info(info):
     decision = info.get("decision") or {}
-    action, reason = decision.get("action"), decision.get("reason")
-    threshold = decision.get("soil_threshold")
+    action, threshold = decision.get("action"), decision.get("soil_threshold")
+    mode = schedule_info(info)[0]
+    # The schedule mode has its own badge (schedule_info), so central's prefix is dropped.
+    reason = (decision.get("reason") or "").removeprefix(f"{mode} by schedule: ")
     running = (info.get("sprinkler") or {}).get("state") == "on"
 
     # A stop that was just commanded (rain, stop level) outranks the still-open valve.
@@ -48,9 +53,19 @@ def decision_info(info):
     if running or action == "on":
         detail = f"soil below {threshold:.0f}%" if threshold is not None else reason
         return "Irrigating", detail, "blue", True
+    if mode == "suspend":
+        return "Hold", reason, "gray", False        # "no irrigation", whatever the threshold
     if threshold is not None:
         return "Hold", f"irrigate below {threshold:.0f}%", "gray", False
-    return "Idle", (str(reason) if reason else "no decision yet"), "gray", False
+    return "Idle", reason or "no decision yet", "gray", False
+
+
+def schedule_info(info):
+    """(mode, text) of the zone's irrigation schedule: auto, suspend or irrigate, and until when."""
+    schedule = info.get("schedule") or {}
+    mode, until = schedule.get("mode", "auto"), schedule.get("until")
+    when = f" until {datetime.fromisoformat(until):%a %-d %b %H:%M}" if until else ""
+    return mode, f"Schedule: {MODES[mode][0].lower()}{when}"
 
 
 def sprinkler_state(info):
