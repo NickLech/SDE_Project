@@ -70,7 +70,7 @@ def dashboard(can_edit):
         ]),
         zone_modal(),
         schedule_modal(today=localtime.now().date().isoformat()),
-        dmc.Space(h="8rem"),    # clearance below the page
+        # dmc.Space(h="8rem"),    # clearance below the page
         # Transparent full-screen layer behind the status popover: clicking it closes it.
         # See `.scrim` in dashboard.css and toggle_popover() in gui_callbacks.py.
         html.Div(id="scrim", className="scrim", style={"display": "none"}),

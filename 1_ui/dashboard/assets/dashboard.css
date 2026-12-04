@@ -3,11 +3,14 @@
 
 html { background: #eef1f6; }     /* nightmode? -->  111827  */
 body { background: transparent !important; }
+/* Page backdrop: the login page's photo, blurred and veiled so the cards stay readable.
+   The layer overhangs the viewport, so the blur has no faded edges. */
 body::before {
-  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  content: ""; position: fixed; inset: -40px; z-index: -1; pointer-events: none;
   background:
-    radial-gradient(1200px 500px at 8% -10%, #dbe8ff 0, transparent 60%),
-    radial-gradient(900px 500px at 100% 0, #d9f4f1 0, transparent 55%);
+    linear-gradient(rgba(238, 241, 246, .35), rgba(238, 241, 246, .35)),
+    url("San-Michele-all_Adige.jpg") center / cover;
+  filter: blur(16px);
 }
 
 .zone {
