@@ -12,7 +12,8 @@ import auth
 from flask import request
 import dash_mantine_components as dmc
 from components.header import status_rows, user_panel
-from components.zone_card import decision_row, modal_title, weather_class, zone_facts, zone_hero
+from components.toolbar import weather_badge
+from components.zone_card import decision_row, modal_title, weather_class, zone_facts, zone_hero, zone_title
 from viewmodel import (chart_props, chart_series, health_checks,
                        sprinkler_state)
 
@@ -34,17 +35,20 @@ def _zone_info(zones, zone):
     Output({"type": "zone-chart", "zone": ALL}, "referenceAreas"),
     Output({"type": "zone-decision", "zone": ALL}, "children"),
     Output({"type": "zone-facts", "zone": ALL}, "children"),
+    Output({"type": "zone-title", "zone": ALL}, "children"),
     Output("conn", "color"),
     Output("status-details", "children"),
+    Output("weather-badge", "children"),
     Input("tick", "n_intervals"),
 )
 def refresh(_n_intervals):
-    """Refresh the zone cards and the connection status from the latest data."""
+    """Refresh the zone cards, the connection status and the weather from the latest data."""
     zones, central_up, wall = core.snapshot()
     zone_ids = [output["id"]["zone"] for output in ctx.outputs_list[0]]
     info = partial(_zone_info, zones)
 
-    rows = [_zone_row(zone, info(zone)) for zone in zone_ids]
+    place = core.field_place()
+    rows = [_zone_row(zone, info(zone), place) for zone in zone_ids]
     per_zone = [list(column) for column in zip(*rows)]
 
     checks = health_checks(zone_ids, info, central_up, core.connected.is_set())
@@ -52,16 +56,36 @@ def refresh(_n_intervals):
     color = "red" if issues else "green"
     last_update = wall.strftime("%H:%M:%S") if wall else "--:--:--"
 
-    return (*per_zone, color, status_rows(checks, last_update))
+    return (*per_zone, color, status_rows(checks, last_update), weather_badge(core.weather()))
 
 
-def _zone_row(zone, info):
+def _zone_row(zone, info, place):
     color, variant, pulse = sprinkler_state(info)
     data, lines, areas = chart_props(zone)
     return (
         weather_class(info), color, variant, "sp-pulse" if pulse else "",
         zone_hero(info), data, lines, areas, decision_row(info), zone_facts(zone, info),
+        zone_title(zone, place),
     )
+
+
+@callback(
+    Output("weather-city", "error"),
+    Input("weather-city-btn", "n_clicks"),
+    Input("weather-city", "n_submit"),   # Enter key
+    State("weather-city", "value"),
+    prevent_initial_call=True,
+)
+def change_city(_n_clicks, _n_submit, city):
+    """Ask the weather adapter to read the weather of another city (it resolves the coordinates)."""
+    city = (city or "").strip()
+    if not city:
+        return "Enter a city"
+    if not core.connected.is_set():
+        return "Broker offline"
+    # Retained, so the choice survives a restart of the weather adapter.
+    core.client.publish("field/weather/location", json.dumps({"city": city[:100]}), qos=1, retain=True)
+    return False
 
 
 @callback(
@@ -100,7 +124,7 @@ def refresh_modal(_n_intervals, zone, opened):
     info = _zone_info(core.snapshot()[0], zone)
     data, lines, areas = chart_props(zone)
     return (
-        modal_title(zone, info), zone_hero(info, big=True), data, chart_series(zone),
+        modal_title(zone, info, core.field_place()), zone_hero(info, big=True), data, chart_series(zone),
         lines, areas, decision_row(info, big=True), zone_facts(zone, info, big=True),
         weather_class(info, "zone zone-modal"),
     )

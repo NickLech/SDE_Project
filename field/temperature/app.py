@@ -1,50 +1,63 @@
 """Temperature sensor of one zone, served over HTTP.
 
-Env: ZONE (required), ZONE_INDEX (0-based, default 0), PORT (default 5001),
-     DAY_PERIOD_S (default 600)
+Env: ZONE (required), PORT (default 5001), MQTT_HOST, MQTT_PORT
 
 GET /zones/<zone>/temperature
-    -> {"zone", "sensor_id", "value", "unit", "timestamp"}
+    -> {"zone", "sensor_id", "value", "unit", "timestamp"}; 503 until a reading is known
 GET /health -> {"status": "ok"}
 
-Daily sine cycle, where one "day" lasts DAY_PERIOD_S seconds from process start:
-    17 + 0.5 * ZONE_INDEX + 12 * sin(2*pi*elapsed/DAY_PERIOD_S), clamped to 5..30 degC
-The wide swing makes the temperature term of VPD visible: the same relative
-humidity gives very different VPD at 5 degC and at 30 degC.
+The value is the real temperature at the fixed field place (WEATHER_LAT/WEATHER_LON in
+.env), read from OpenWeather by the weather adapter and received on field/weather/field.
+Each zone applies its own constant offset of -5%..+5% (drawn once from the zone name, so
+it is stable across restarts) to simulate sensors placed in different areas.
 """
 import json
-import math
 import os
+import random
+import signal
+import threading
 import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import paho.mqtt.client as mqtt
+
 PORT = int(os.environ.get("PORT", 5001))
+MQTT_HOST = os.environ.get("MQTT_HOST", "localhost")
+MQTT_PORT = int(os.environ.get("MQTT_PORT", 1883))
 ZONE = os.environ["ZONE"]
-ZONE_INDEX = int(os.environ.get("ZONE_INDEX", 0))
-DAY_PERIOD_S = float(os.environ.get("DAY_PERIOD_S", 600))
+FIELD_TOPIC = "field/weather/field"
+MAX_VARIATION = 0.05  # +/-5% around the OpenWeather value
 
-MIN_TEMPERATURE = 5.0
-MAX_TEMPERATURE = 30.0
-INITIAL_TEMPERATURE = 17.0
-TEMPERATURE_AMPLITUDE = 12.0
-ZONE_OFFSET = 0.5  # degC added per ZONE_INDEX, so zones differ slightly
+# Constant per-zone factor: a distant sensor reads a slightly different value.
+FACTOR = 1 + random.Random(f"{ZONE}-temperature").uniform(-MAX_VARIATION, MAX_VARIATION)
 
-if DAY_PERIOD_S <= 0:
-    raise ValueError("DAY_PERIOD_S must be greater than zero")
-
-START = time.monotonic()  # monotonic: immune to system clock changes
+base = None  # last OpenWeather temperature (degC); None until the first reading
+lock = threading.Lock()
 
 
 def now_iso():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def on_connect(client, userdata, flags, reason_code, properties):
+    client.subscribe(FIELD_TOPIC, 1)  # here, so it is renewed after every reconnect
+
+
+def on_message(client, userdata, msg):
+    global base
+    try:
+        value = json.loads(msg.payload).get("temperature")
+    except (ValueError, AttributeError):
+        return
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        with lock:
+            base = float(value)
+
+
 def temperature():
-    elapsed = time.monotonic() - START
-    daily_cycle = math.sin(2 * math.pi * elapsed / DAY_PERIOD_S)
-    value = INITIAL_TEMPERATURE + ZONE_OFFSET * ZONE_INDEX + TEMPERATURE_AMPLITUDE * daily_cycle
-    return round(min(MAX_TEMPERATURE, max(MIN_TEMPERATURE, value)), 2)
+    with lock:
+        return None if base is None else round(base * FACTOR, 2)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -53,8 +66,12 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["health"]:
             self.reply(200, {"status": "ok"})
         elif parts == ["zones", ZONE, "temperature"]:
-            self.reply(200, {"zone": ZONE, "sensor_id": f"temp-{ZONE}", "value": temperature(),
-                             "unit": "C", "timestamp": now_iso()})
+            value = temperature()
+            if value is None:
+                self.reply(503, {"error": "no weather reading yet"})
+            else:
+                self.reply(200, {"zone": ZONE, "sensor_id": f"temp-{ZONE}", "value": value,
+                                 "unit": "C", "timestamp": now_iso()})
         else:
             self.reply(404, {"error": "not found"})
 
@@ -71,8 +88,20 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    print(f"temperature started: {ZONE}, port {PORT}", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"temperature-{ZONE}")
+    client.on_connect = on_connect
+    client.on_message = on_message
+    # Async connect: the service starts even if the broker is not up yet.
+    client.connect_async(MQTT_HOST, MQTT_PORT)
+    client.loop_start()
+
+    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    # shutdown() blocks until serve_forever() returns: run it from a helper thread.
+    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
+    print(f"temperature started: {ZONE}, port {PORT}, factor {FACTOR:.3f}", flush=True)
+    server.serve_forever()
+    client.loop_stop()
+    client.disconnect()
 
 
 if __name__ == "__main__":

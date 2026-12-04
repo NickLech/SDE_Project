@@ -27,6 +27,7 @@ def control_step():
         sprinkler_c = {z: dict(v) for z, v in state.sprinkler.items()}
         sprinkler_status_c = dict(state.sprinkler_status)
         rain_c, manual_c = dict(state.rain), dict(state.manual_until)
+        weather_c, field_weather_c = state.weather, state.field_weather
     zones = build_view(now, soil_c, status_c, temp_c, humid_c, sprinkler_c, sprinkler_status_c, rain_c, manual_c)
     mqtt_up = state.connected.is_set()
 
@@ -49,7 +50,8 @@ def control_step():
              "temperature": any(v["air"]["temperature"] is not None for v in zones.values()),
              "humidity": any(v["air"]["humidity"] is not None for v in zones.values())}
     with lock:
-        state.latest = {"timestamp": now_iso(), "links": links, "zones": zones}
+        state.latest = {"timestamp": now_iso(), "links": links, "weather": weather_c,
+                        "field_weather": field_weather_c, "zones": zones}
 
 
 def control_loop():

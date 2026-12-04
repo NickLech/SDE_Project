@@ -33,7 +33,6 @@ services:
     environment:
       MQTT_HOST: broker
       ZONE: zone1
-      ZONE_INDEX: "0"
     ports:
       - "5001:5001"
       - "5002:5002"
@@ -43,7 +42,6 @@ services:
     environment:
       MQTT_HOST: broker
       ZONE: zone2
-      ZONE_INDEX: "1"
     ports:
       - "5011:5001"
       - "5012:5002"
@@ -53,19 +51,19 @@ services:
     environment:
       MQTT_HOST: broker
       ZONE: zone3
-      ZONE_INDEX: "2"
     ports:
       - "5021:5001"
       - "5022:5002"
 
-  # ---- Rain: one service for all zones ----
-  rain:
-    build: ./field/rain
+  # ---- Weather adapter: real weather from OpenWeather, publishes rain state for all zones ----
+  weather_adapter:
+    build: ./5_adapters/weather_adapter
     environment:
       MQTT_HOST: broker
-      RAIN_MIN_S: "120"
-      RAIN_MAX_S: "300"
-      RAIN_DURATION_S: "30"
+      OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:?set OPENWEATHER_API_KEY in .env}
+      WEATHER_LAT: ${WEATHER_LAT:?set WEATHER_LAT in .env}
+      WEATHER_LON: ${WEATHER_LON:?set WEATHER_LON in .env}
+      WEATHER_POLL_S: ${WEATHER_POLL_S:-600}
     depends_on:
       broker:
         condition: service_healthy

@@ -39,7 +39,7 @@ def zone_card(zone):
             *weather_layers(),
             dmc.Stack(gap="xs", children=[
                 dmc.Group(justify="space-between", wrap="nowrap", children=[
-                    dmc.Text(_zone_label(zone), fw=700, size="lg"),
+                    dmc.Group(id={"type": "zone-title", "zone": zone}, children=zone_title(zone, None)),
                     dmc.Group(gap="xs", wrap="nowrap", children=[
                         _sprinkler_badge({}, id={"type": "zone-sprinkler", "zone": zone}),
                         _expand_button(zone),
@@ -60,8 +60,14 @@ def zone_card(zone):
     )
 
 
-def _zone_label(zone):
-    return zone.replace("zone", "Zone #")
+def zone_title(zone, place, big=False):
+    """Place name from OpenWeather, with the zone number as an indicator."""
+    return dmc.Indicator(
+        dmc.Badge(place or "City", variant="light", color="gray", size="xl" if big else "lg",
+                  tt="none", fw=700,
+                  leftSection=DashIconify(icon="tabler:map-pin", width=16 if big else 14)),
+        inline=True, size=16, label=zone.replace("zone", ""),
+    )
 
 
 def _expand_button(zone):
@@ -155,8 +161,8 @@ def _duration_text(seconds):
     return f"{minutes:02d} min {secs:02d} s"
 
 
-def modal_title(zone, info):
-    return [dmc.Text(_zone_label(zone), fw=700, size="xl"), _sprinkler_badge(info, big=True)]
+def modal_title(zone, info, place=None):
+    return [zone_title(zone, place, big=True), _sprinkler_badge(info, big=True)]
 
 
 def _sprinkler_badge(info, big=False, **props):
