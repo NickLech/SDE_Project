@@ -10,12 +10,12 @@ checks the caller's role for the schedule, set_rain_mode checks it here.
 """
 import json
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 import jwt
 from dash.mcp import mcp_enabled
 from flask import request
-from pydantic import validate_call
+from pydantic import Field, validate_call
 
 import core
 from common import localtime
@@ -78,23 +78,29 @@ def get_field_status(zone: Optional[Zone] = None) -> dict:
 
     Returns:
         updated_at: when the data arrived (Europe/Rome). central_reachable: false means no data.
-        rain_mode: the rain override set with set_rain_mode. zones: the state of each zone.
+        rain_mode: the rain override set with set_rain_mode.
+        field_place: where the field is (the place of its weather, OpenWeather).
+        weather: the weather of the city shown on the dashboard (set_weather_city): temperature,
+                 humidity, wind_speed, description, raining, location, error. Null until the first reading.
+        zones: the state of each zone.
     """
     zones, reachable, updated = core.snapshot()
     return {
         "updated_at": None if updated is None else updated.astimezone(localtime.TIMEZONE).strftime("%Y-%m-%dT%H:%M:%S"),
         "central_reachable": reachable,
         "rain_mode": core.rain_mode,
+        "field_place": core.field_place(),
+        "weather": core.weather(),
         "zones": {name: view for name, view in zones.items() if zone in (None, name)},
     }
 
 
 @tool
 def set_rain_mode(mode: Literal["auto", "dry", "rain"]) -> dict:
-    """Override the simulated rain on every zone (a control of the field simulator). Needs an operator or admin.
+    """Override the rain on every zone (a control of the field simulator). Needs an operator or admin.
 
     Args:
-        mode: "auto": the simulator alternates dry and rainy periods by itself;
+        mode: "auto": it rains when it really rains at the field (OpenWeather, read by the weather adapter);
               "dry": no rain; "rain": rain on every zone. Both last until the mode is set back to "auto".
 
     Returns the mode set.
@@ -102,13 +108,29 @@ def set_rain_mode(mode: Literal["auto", "dry", "rain"]) -> dict:
     role = (caller() or {}).get("role", "nobody")
     if RANK.get(role, 0) < RANK["operator"]:
         raise core.ServiceError(f"requires role operator (you are {role})")
-    # The rain service reads field/rain/mode to know whether it controls the rain itself.
+    # The weather adapter reads field/rain/mode to know whether it controls the rain itself.
     core.client.publish("field/rain/mode", json.dumps({"mode": mode}), qos=1, retain=True)
     if mode != "auto":
         state = json.dumps({"state": "on" if mode == "rain" else "off"})
         for zone in core.ZONES:
             core.client.publish(f"field/{zone}/rain/state", state, qos=1, retain=True)
     return {"rain_mode": mode}
+
+
+@tool
+def set_weather_city(city: Annotated[str, Field(min_length=1, max_length=100)]) -> dict:
+    """Show the weather of another city on the dashboard. Only the display changes: the field's
+    sensors and rain keep following the field's own place (field_place of get_field_status).
+
+    Args:
+        city: a city name, optionally with the country code, e.g. "Trento" or "Paris,FR".
+
+    Returns the city asked for. The weather adapter looks it up within a few seconds; read the result
+    with get_field_status (weather.location, or weather.error if the city is unknown).
+    """
+    # Retained, so the choice survives a restart of the weather adapter.
+    core.client.publish("field/weather/location", json.dumps({"city": city}), qos=1, retain=True)
+    return {"city": city}
 
 
 # ---- irrigation schedule (irrigation_control) -------------------------------------------

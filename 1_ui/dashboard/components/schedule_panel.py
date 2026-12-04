@@ -8,7 +8,6 @@ import dash_mantine_components as dmc
 from dash import dcc
 from dash_iconify import DashIconify
 
-from components.zone_card import _zone_label
 from core import RADIUS, ZONES
 
 MODES = {"auto": ("Auto", "gray.3"), "suspend": ("Suspend", "red.5"), "irrigate": ("Irrigate", "blue.5")}
@@ -18,6 +17,10 @@ ABOVE_MODAL = {"zIndex": 1100}     # dropdowns of pickers/selects: above the ope
 
 def _icon(name, size=18):
     return DashIconify(icon=f"tabler:{name}", width=size)
+
+
+def zone_label(zone):
+    return zone.replace("zone", "Zone #")
 
 
 def schedule_button():
@@ -75,7 +78,7 @@ def _form():
     return dmc.Stack(gap="sm", children=[
         dmc.Grid(align="flex-end", children=[
             col(6, dmc.MultiSelect(id="schedule-zones", label="Zones", placeholder="Pick zones", radius=RADIUS,
-                                   data=[{"value": z, "label": _zone_label(z)} for z in ZONES],
+                                   data=[{"value": z, "label": zone_label(z)} for z in ZONES],
                                    comboboxProps=ABOVE_MODAL)),
             col(3, dmc.InputWrapper(label="Mode", children=dmc.SegmentedControl(
                 id="schedule-mode", value="suspend", fullWidth=True, radius=RADIUS,
@@ -158,7 +161,7 @@ def _zone_bar(zone, segments, now, start, end):
     until = f" until {_when(now['until'])}" if now.get("until") else ""
     return dmc.Stack(gap=6, children=[
         dmc.Group(justify="space-between", wrap="nowrap", children=[
-            dmc.Text(_zone_label(zone), size="sm", fw=600),
+            dmc.Text(zone_label(zone), size="sm", fw=600),
             dmc.Text(f"now {current}{until}", size="xs", c="dimmed"),
         ]),
         dmc.Tooltip(label=times, boxWrapperProps={"w": "100%"}, children=bar),   # the box would shrink to 0
@@ -200,7 +203,7 @@ def _window_row(w, can_edit):
         justify="space-between", align="flex-start", wrap="nowrap", children=[
             dmc.Stack(gap=4, children=[
                 dmc.Group(gap="xs", children=[dmc.Badge(label, color=color.split(".")[0], variant="light", size="sm"),
-                                              dmc.Text(_zone_label(w["zone"]), size="sm", fw=600)]),
+                                              dmc.Text(zone_label(w["zone"]), size="sm", fw=600)]),
                 dmc.Text(when, size="sm"),
                 dmc.Text(" · ".join(detail), size="xs", c="dimmed"),
             ]),

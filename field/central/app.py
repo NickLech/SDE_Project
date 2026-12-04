@@ -9,9 +9,12 @@ Inputs, MQTT (all under field/<zone>/):
 - sprinkler/state    {"state": "on"|"off"}
 - sprinkler/cmd      {"action": "on"|"off", "duration_s": N}: central adds "source": "central"
                      to its own commands, any other command is manual
-- rain/state         {"state": "on"|"off"}
+- rain/state         {"state": "on"|"off"} (from the weather adapter, or the dashboard's override)
 - irrigation/mode    {"mode": "auto"|"suspend"|"irrigate", "until": "YYYY-MM-DDTHH:MM"|null}
                      (from the field adapter)
+and, from the weather adapter, two OpenWeather readings served as they are:
+- field/weather          the place shown on the dashboard (a city chosen by the user)
+- field/weather/field    the field's own place
 Inputs, HTTP (every TICK_S; "{zone}" in the base URL is replaced by the zone name):
 - GET <TEMPERATURE_URL>/zones/<zone>/temperature   {"value": degC}
 - GET <HUMIDITY_URL>/zones/<zone>/humidity         {"value": %RH}
@@ -30,7 +33,8 @@ after the last command (for a manual one, after its end).
 
 HTTP API (PORT):
 - GET /health         {"status": "ok"}
-- GET /zones          {"zones": {<zone>: <view>}}
+- GET /zones          {"weather", "field_weather", "zones": {<zone>: <view>}}
+- GET /weather        the reading of field/weather (also for the Telegram bot), 503 until the first one
 - GET /zones/<zone>   <view> with "zone" added
   <view> = {"soil": {"median"}, "sensors": {<sensor_id>: {"state", "value", "suspect"}},
             "air": {"temperature", "humidity"}, "vpd": {"kpa", "band"}, "sprinkler": {"state"},
@@ -78,23 +82,27 @@ field = {zone: {
     "next_start": 0.0,                             # end of the cooldown
 } for zone in ZONES}
 views = {}                                         # zone -> view served by the API, updated every tick
+weather = {"weather": None, "field_weather": None} # latest field/weather and field/weather/field readings
 
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="central")
 
 
 def on_message(client, userdata, msg):
-    _, zone, kind, item = msg.topic.split("/")
-    z, data, now = field[zone], json.loads(msg.payload), time.monotonic()
-    match kind, item:
-        case "soil", sensor_id:
-            z["soil"][sensor_id] = data["value"]
-        case ("sprinkler" | "rain"), "state":
-            z[kind] = data["state"]
-        case "sprinkler", "cmd" if data.get("source") != "central":     # a manual command
+    data, now = json.loads(msg.payload), time.monotonic()
+    match msg.topic.split("/"):
+        case ["field", "weather"]:
+            weather["weather"] = data
+        case ["field", "weather", "field"]:
+            weather["field_weather"] = data
+        case ["field", zone, "soil", sensor_id]:
+            field[zone]["soil"][sensor_id] = data["value"]
+        case ["field", zone, ("sprinkler" | "rain") as kind, "state"]:
+            field[zone][kind] = data["state"]
+        case ["field", zone, "sprinkler", "cmd"] if data.get("source") != "central":    # a manual command
             end = now + data.get("duration_s", SPRINKLER_DEFAULT_S) if data["action"] == "on" else now
-            z["manual_until"], z["next_start"] = end, end + COOLDOWN_S
-        case "irrigation", "mode":
-            z["schedule"] = data
+            field[zone]["manual_until"], field[zone]["next_start"] = end, end + COOLDOWN_S
+        case ["field", zone, "irrigation", "mode"]:
+            field[zone]["schedule"] = data
 
 
 def read(zone, name, base_url):
@@ -145,7 +153,7 @@ def control_zone(zone, now):
     try:
         t, rh = read(zone, "temperature", TEMPERATURE_URL), read(zone, "humidity", HUMIDITY_URL)
     except OSError:
-        return                                     # startup: the zone is not serving yet
+        return                                     # startup: no zone or no weather reading yet (503)
     if not soil:
         return                                     # startup: no soil reading yet
     median, kpa, mode = round(statistics.median(soil.values()), 1), vpd_kpa(t, rh), z["schedule"]["mode"]
@@ -191,7 +199,11 @@ class Handler(BaseHTTPRequestHandler):
             case ["health"]:
                 self.reply(200, {"status": "ok"})
             case ["zones"]:
-                self.reply(200, {"zones": views})
+                self.reply(200, {**weather, "zones": views})
+            case ["weather"] if weather["weather"]:
+                self.reply(200, weather["weather"])
+            case ["weather"]:
+                self.reply(503, {"error": "no weather reading yet"})
             case ["zones", zone] if zone in views:
                 self.reply(200, {"zone": zone, **views[zone]})
             case _:
@@ -214,7 +226,8 @@ def main():
     client.on_message = on_message
     client.connect(MQTT_HOST, MQTT_PORT)
     client.subscribe([(f"field/+/{topic}", 1) for topic in
-                      ("soil/+", "sprinkler/state", "sprinkler/cmd", "rain/state", "irrigation/mode")])
+                      ("soil/+", "sprinkler/state", "sprinkler/cmd", "rain/state", "irrigation/mode")]
+                     + [("field/weather", 1), ("field/weather/field", 1)])
     client.loop_start()
     threading.Thread(target=control_loop, daemon=True).start()
     print(f"central started: zones {ZONES}, port {PORT}")

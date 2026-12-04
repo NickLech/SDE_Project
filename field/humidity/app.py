@@ -2,18 +2,20 @@
 
 Env: ZONE (required), PORT (default 5002), MQTT_HOST, MQTT_PORT
 
-GET /zones/<zone>/humidity -> {"zone", "value", "unit", "timestamp"}
+GET /zones/<zone>/humidity -> {"zone", "value", "unit", "timestamp"}; 503 until a reading is known
 GET /health                -> {"status": "ok"}
 
-Each tick humidity drops by DRY_STEP and rises by WET_STEP per active source
-(sprinkler, rain), clamped to MIN_HUMIDITY..MAX_HUMIDITY. Source state is read
-from MQTT topics field/<zone>/{sprinkler,rain}/state.
+The value is the real relative humidity at the fixed field place (WEATHER_LAT/WEATHER_LON
+in .env), read from OpenWeather by the weather adapter and received on field/weather/field.
+Each zone applies its own constant offset of -5%..+5% (drawn once from the zone name, so
+it is stable across restarts) to simulate sensors placed in different areas; the result
+is clamped to 0..100.
 """
 import json
 import os
+import random
 import signal
 import threading
-import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -23,18 +25,13 @@ PORT = int(os.environ.get("PORT", 5002))
 MQTT_HOST = os.environ.get("MQTT_HOST", "localhost")
 MQTT_PORT = int(os.environ.get("MQTT_PORT", 1883))
 ZONE = os.environ["ZONE"]
-SOURCES = ["sprinkler", "rain"]
+FIELD_TOPIC = "field/weather/field"
+MAX_VARIATION = 0.05  # +/-5% around the OpenWeather value
 
-TICK_S = 5
-INITIAL_HUMIDITY = 65.0
-DRY_STEP = 1.0
-WET_STEP = 2.0
-MIN_HUMIDITY = 50.0
-MAX_HUMIDITY = 80.0
+# Constant per-zone factor: a distant sensor reads a slightly different value.
+FACTOR = 1 + random.Random(f"{ZONE}-humidity").uniform(-MAX_VARIATION, MAX_VARIATION)
 
-# Shared by the MQTT thread, the tick thread and the HTTP threads: guard with `lock`.
-humidity = INITIAL_HUMIDITY
-wet = {s: False for s in SOURCES}  # source -> currently active
+base = None  # last OpenWeather humidity (%); None until the first reading
 lock = threading.Lock()
 
 
@@ -43,30 +40,23 @@ def now_iso():
 
 
 def on_connect(client, userdata, flags, reason_code, properties):
-    # Subscribing here (not at startup) re-subscribes after every reconnect.
-    client.subscribe([(f"field/{ZONE}/{s}/state", 1) for s in SOURCES])
+    client.subscribe(FIELD_TOPIC, 1)  # here, so it is renewed after every reconnect
 
 
 def on_message(client, userdata, msg):
+    global base
     try:
-        # Topic: field/<zone>/<source>/state
-        source = msg.topic.split("/")[2]
-        state = json.loads(msg.payload).get("state")
-    except (ValueError, AttributeError, IndexError):
+        value = json.loads(msg.payload).get("humidity")
+    except (ValueError, AttributeError):
         return
-    with lock:
-        if source in wet:
-            wet[source] = (state == "on")
-
-
-def tick_loop():
-    global humidity
-    while True:
-        time.sleep(TICK_S)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
         with lock:
-            # Constant drying, plus WET_STEP for each active source.
-            delta = -DRY_STEP + WET_STEP * sum(wet.values())
-            humidity = min(MAX_HUMIDITY, max(MIN_HUMIDITY, humidity + delta))
+            base = float(value)
+
+
+def humidity():
+    with lock:
+        return None if base is None else round(min(100.0, max(0.0, base * FACTOR)), 2)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -75,9 +65,11 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["health"]:
             self.reply(200, {"status": "ok"})
         elif parts == ["zones", ZONE, "humidity"]:
-            with lock:
-                value = humidity
-            self.reply(200, {"zone": ZONE, "value": round(value, 2), "unit": "%", "timestamp": now_iso()})
+            value = humidity()
+            if value is None:
+                self.reply(503, {"error": "no weather reading yet"})
+            else:
+                self.reply(200, {"zone": ZONE, "value": value, "unit": "%", "timestamp": now_iso()})
         else:
             self.reply(404, {"error": "not found"})
 
@@ -100,13 +92,12 @@ def main():
     # Async connect: the service starts even if the broker is not up yet.
     client.connect_async(MQTT_HOST, MQTT_PORT)
     client.loop_start()
-    threading.Thread(target=tick_loop, daemon=True).start()
 
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     # shutdown() blocks until serve_forever() returns, so it must not run in the
     # signal handler (same thread as serve_forever): use a helper thread.
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
-    print(f"humidity started: {ZONE}, port {PORT}", flush=True)
+    print(f"humidity started: {ZONE}, port {PORT}, factor {FACTOR:.3f}", flush=True)
     server.serve_forever()
     client.loop_stop()
     client.disconnect()

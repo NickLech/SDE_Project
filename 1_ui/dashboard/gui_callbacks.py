@@ -14,9 +14,9 @@ from common import localtime
 from common.tokens import RANK
 from components.header import status_rows, user_panel
 from components.login import ERRORS
-from components.schedule_panel import day_marks, day_props, day_timeline, day_title, day_windows
-from components.toolbar import RAIN_MODE_COLORS
-from components.zone_card import _zone_label, decision_row, modal_title, weather_class, zone_facts, zone_hero
+from components.schedule_panel import day_marks, day_props, day_timeline, day_title, day_windows, zone_label
+from components.toolbar import RAIN_MODE_COLORS, weather_badge
+from components.zone_card import decision_row, modal_title, weather_class, zone_facts, zone_hero, zone_title
 from viewmodel import chart_props, chart_series, health_checks, sprinkler_state
 
 
@@ -41,32 +41,50 @@ def _can_edit():
     Output({"type": "zone-chart", "zone": ALL}, "referenceAreas"),
     Output({"type": "zone-decision", "zone": ALL}, "children"),
     Output({"type": "zone-facts", "zone": ALL}, "children"),
+    Output({"type": "zone-title", "zone": ALL}, "children"),
     Output("conn", "color"),
     Output("status-details", "children"),
+    Output("weather-badge", "children"),
     Input("tick", "n_intervals"),
 )
 def refresh(_n_intervals):
-    """Refresh the zone cards and the connection status from the latest data."""
+    """Refresh the zone cards, the connection status and the weather from the latest data."""
     status = mcp_tools.get_field_status()
     zone_ids = [output["id"]["zone"] for output in ctx.outputs_list[0]]
     info = partial(_zone_info, status["zones"])
 
-    rows = [_zone_row(zone, info(zone)) for zone in zone_ids]
+    rows = [_zone_row(zone, info(zone), status["field_place"]) for zone in zone_ids]
     per_zone = [list(column) for column in zip(*rows)]
 
     checks = health_checks(zone_ids, info, status["central_reachable"], core.connected.is_set())
     color = "red" if any(not ok for _, ok, _ in checks) else "green"
     last_update = status["updated_at"][11:] if status["updated_at"] else "--:--:--"
-    return (*per_zone, color, status_rows(checks, last_update))
+    return (*per_zone, color, status_rows(checks, last_update), weather_badge(status["weather"]))
 
 
-def _zone_row(zone, info):
+def _zone_row(zone, info, place):
     color, variant, pulse = sprinkler_state(info)
     data, lines, areas = chart_props(zone)
     return (
         weather_class(info), color, variant, "sp-pulse" if pulse else "",
         zone_hero(info), data, lines, areas, decision_row(info), zone_facts(zone, info),
+        zone_title(zone, place),
     )
+
+
+@callback(
+    Output("weather-city", "error"),
+    Input("weather-city-btn", "n_clicks"),
+    Input("weather-city", "n_submit"),   # Enter key
+    State("weather-city", "value"),
+    prevent_initial_call=True,
+)
+def change_city(_n_clicks, _n_submit, city):
+    """Show the weather of the city typed in the toolbar."""
+    if not (city or "").strip():
+        return "Enter a city"
+    mcp_tools.set_weather_city(city.strip())
+    return False
 
 
 @callback(
@@ -102,10 +120,11 @@ def refresh_modal(_n_intervals, zone, opened):
     """Refresh the fullscreen modal of the opened zone."""
     if not zone or not opened:
         raise PreventUpdate
-    info = _zone_info(mcp_tools.get_field_status(zone)["zones"], zone)
+    status = mcp_tools.get_field_status(zone)
+    info = _zone_info(status["zones"], zone)
     data, lines, areas = chart_props(zone)
     return (
-        modal_title(zone, info), zone_hero(info, big=True), data, chart_series(zone),
+        modal_title(zone, info, status["field_place"]), zone_hero(info, big=True), data, chart_series(zone),
         lines, areas, decision_row(info, big=True), zone_facts(zone, info, big=True),
         weather_class(info, "zone zone-modal"),
     )
@@ -285,7 +304,7 @@ def add_schedule_window(_n_clicks, zones, mode, repeat, start, end, days, start_
         )
     except core.ServiceError as exc:
         return str(exc), "red", False, no_update
-    names = ", ".join(_zone_label(w["zone"]) for w in result["windows"])
+    names = ", ".join(zone_label(w["zone"]) for w in result["windows"])
     return f"{mode.capitalize()} window added on {names}.", "green", False, (refresh or 0) + 1
 
 
@@ -307,7 +326,7 @@ def delete_schedule_window(_n_clicks, refresh):
     except core.ServiceError as exc:
         return str(exc), "red", False, no_update
     window = result["deleted"]
-    return (f"{window['mode'].capitalize()} window of {_zone_label(window['zone'])} deleted.",
+    return (f"{window['mode'].capitalize()} window of {zone_label(window['zone'])} deleted.",
             "green", False, (refresh or 0) + 1)
 
 
