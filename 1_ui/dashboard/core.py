@@ -1,9 +1,14 @@
+"""The dashboard's configuration and its links to the rest of the system: the MQTT
+client, the poller of the central node (with the history drawn by the charts) and
+request_json() for the REST services."""
 import collections
 import json
 import logging
 import os
 import threading
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
@@ -23,6 +28,14 @@ def _env_list(name, default):
 MQTT_HOST = _env("MQTT_HOST", "localhost")
 MQTT_PORT = _env("MQTT_PORT", 1883, int)
 CENTRAL_URL = _env("CENTRAL_URL", "http://localhost:5100").rstrip("/")
+IRRIGATION_CONTROL_URL = _env("IRRIGATION_CONTROL_URL", "http://localhost:5600").rstrip("/")
+IDENTITY_URL = _env("IDENTITY_URL", "http://localhost:5200").rstrip("/")                  # server to server
+IDENTITY_PUBLIC_URL = _env("IDENTITY_PUBLIC_URL", "http://localhost:5200").rstrip("/")    # as seen by the browser
+SERVICE_TIMEOUT_S = 10
+
+DEV_LOGIN = _env("DEV_LOGIN", "0") == "1"     # testing only: login by email, no Google
+COOKIE_SECURE = _env("COOKIE_SECURE", "0") == "1"
+SESSION_TTL_S = _env("JWT_TTL_S", 3600, int)
 
 ZONES = _env_list("ZONES", "zone1,zone2,zone3")
 SENSORS_PER_ZONE = _env("SENSORS_PER_ZONE", 3, int)
@@ -51,11 +64,18 @@ _central_view = None        # latest answer of central's GET /zones
 _central_at = None          # when it arrived, on the monotonic clock
 _central_wall = None        # and on the UTC wall clock
 _last_sample_at = None
+rain_mode = "auto"          # retained on field/rain/mode: auto | dry | rain
 
 
 def _on_connect(client, userdata, flags, reason_code, properties):
     log.info("connected to broker (%s)", reason_code)
+    client.subscribe("field/rain/mode", qos=1)
     connected.set()
+
+
+def _on_message(client, userdata, msg):
+    global rain_mode
+    rain_mode = json.loads(msg.payload)["mode"]
 
 
 def _on_disconnect(client, userdata, disconnect_flags, reason_code, properties):
@@ -66,7 +86,28 @@ def _on_disconnect(client, userdata, disconnect_flags, reason_code, properties):
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="dashboard")
 client.on_connect = _on_connect
 client.on_disconnect = _on_disconnect
+client.on_message = _on_message
 client.reconnect_delay_set(1, 10)
+
+
+class ServiceError(Exception):
+    """A service refused the request; the message is meant for the user."""
+
+
+def request_json(method, url, body=None, params=None, token=None):
+    """Call a JSON REST API; an error answer raises ServiceError with its `detail`."""
+    query = urllib.parse.urlencode({k: v for k, v in (params or {}).items() if v is not None})
+    headers = {"Content-Type": "application/json"} | ({"Authorization": f"Bearer {token}"} if token else {})
+    req = urllib.request.Request(url + (f"?{query}" if query else ""), method=method, headers=headers,
+                                 data=None if body is None else json.dumps(body).encode())
+    try:
+        with urllib.request.urlopen(req, timeout=SERVICE_TIMEOUT_S) as response:
+            return json.loads(response.read() or b"null")
+    except urllib.error.HTTPError as exc:
+        detail = json.loads(exc.read() or b"{}").get("detail")
+        if isinstance(detail, list):        # FastAPI validation errors: their messages in one sentence
+            detail = "; ".join(d["msg"].removeprefix("Value error, ") for d in detail)
+        raise ServiceError(detail or f"HTTP {exc.code}") from None
 
 
 def _record_history(view):

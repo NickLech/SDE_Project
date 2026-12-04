@@ -1,5 +1,6 @@
 from datetime import datetime
 
+from common import localtime
 from core import SENSOR_IDS, history, lock
 
 # Wording of the VPD bands reported by central.
@@ -73,7 +74,7 @@ def chart_props(zone):
     names = {sid: f"s{i}" for i, sid in enumerate(SENSOR_IDS[zone], 1)}
     data, times = [], []
     for point in points:
-        label = datetime.fromtimestamp(point["t"]).strftime("%H:%M:%S")
+        label = datetime.fromtimestamp(point["t"], localtime.TIMEZONE).strftime("%H:%M:%S")
         row = {"t": label, "median": point["median"]}
         row.update({name: point["s"].get(sid) for sid, name in names.items()})
         data.append(row)

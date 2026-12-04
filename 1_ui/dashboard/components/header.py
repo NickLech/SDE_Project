@@ -36,7 +36,7 @@ def _clear_button():
 
 def _user_menu():
     # ActionIcon has no href; the popover is a Paper like the status one, and the
-    # /logout link is handled by auth.py.
+    # /logout link is handled by app.py.
     return dmc.Box(pos="relative", children=[
         dmc.ActionIcon(
             dmc.Text("?", fw=700, size="md"),

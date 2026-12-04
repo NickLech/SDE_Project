@@ -6,6 +6,11 @@ from components.header import header
 from core import RADIUS
 
 BACKGROUND = "San-Michele-all_Adige.jpg"
+ERRORS = {      # ?error=... set by identity, shown by the login page's clientside callback (gui_callbacks.py)
+    "not_allowed": "This account is not allowed to access the system. Ask an administrator to add it.",
+    "unverified": "Your Google email is not verified.",
+    "failed": "Google sign-in failed. Please try again.",
+}
 
 
 def login_page(google_url, dev_login=False):
@@ -25,7 +30,7 @@ def _card(google_url, dev_login):
         withBorder=True, shadow="md", radius=RADIUS, p="xl", w="100%", maw=380,
         children=dmc.Stack(align="center", gap="md", children=[
             dmc.Avatar(DashIconify(icon="tabler:user", width=40), size="xl", variant="light"),
-            dmc.Text("Sign in to see the field and its irrigation.", size="sm", c="dimmed", ta="center"),
+            dmc.Text("Sign in to connect to your field.", size="sm", c="dimmed", ta="center"),
             dmc.Alert(id="login-error", hide=True, color="red", variant="light", radius=RADIUS, w="100%",
                       icon=DashIconify(icon="tabler:alert-circle", width=18)),
             dmc.Button(
@@ -39,7 +44,7 @@ def _card(google_url, dev_login):
 
 
 def _dev_form():
-    # A native form POST to /dev-login (auth.py), which sets the session cookie and redirects.
+    # A native form POST to /dev-login (app.py), which sets the session cookie and redirects.
     return html.Form(method="post", action="/dev-login", style={"width": "100%"}, children=dmc.Stack(gap="xs", children=[
         dmc.Divider(label="Test login (DEV_LOGIN=1), no Google", labelPosition="center", variant="dashed", my="xs"),
         dmc.TextInput(name="email", placeholder="allowed email", required=True, radius=RADIUS,
