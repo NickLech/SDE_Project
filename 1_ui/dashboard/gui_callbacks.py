@@ -505,7 +505,7 @@ def render_history(opened, zone, start, end, _n_intervals):
     if not opened or (end and ctx.triggered_id == "history-tick"):
         raise PreventUpdate
     try:
-        history = mcp_tools.get_field_history(zone, start=start, end=end)
+        history = mcp_tools.field_history(zone, start=start, end=end)
     except core.ServiceError as exc:
         return [], [], [], [], str(exc), False
     return *history_charts(history), "", True

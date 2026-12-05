@@ -1,0 +1,126 @@
+"""Command policy (business logic): may this user give this command, and does it make sense?
+
+Stateless: irrigation_control describes a command (the action, the user's role as identity
+gives it, the request) and gets back a decision, which it enforces:
+
+  POST /check   {action, role, request} -> {allowed: true, request}  the request, cleaned up
+                                        or {allowed: false, status, reason}  status is the
+                                           HTTP error the caller should get: 403 role,
+                                           404 unknown zone, 422 invalid request
+
+Actions and their rules:
+  schedule.read     any signed-in role; the zone, if given, must exist
+  schedule.add      operator or admin; known zones (duplicates removed); once: the window
+                    must not be over already, its start defaults to now; weekly: a start time
+  schedule.delete   operator or admin
+
+Env: ZONES, PORT, JWT_SECRET. API docs: http://localhost:5420/docs
+"""
+import os
+from typing import Literal
+
+import uvicorn
+from fastapi import Body, Depends, FastAPI
+from pydantic import BaseModel, Field
+
+from common import localtime
+from common.auth import require_service
+from common.tokens import RANK, secret
+
+PORT = int(os.environ.get("PORT", 5420))
+ZONES = [z.strip() for z in os.environ.get("ZONES", "zone1,zone2,zone3").split(",") if z.strip()]
+MIN_ROLE = {"schedule.read": "viewer", "schedule.add": "operator", "schedule.delete": "operator"}
+
+
+class Denied(Exception):
+    def __init__(self, status, reason):
+        super().__init__(reason)
+        self.status, self.reason = status, reason
+
+
+class Command(BaseModel):
+    action: Literal["schedule.read", "schedule.add", "schedule.delete"]
+    role: str = Field(description="The user's current role (identity): viewer, operator or admin")
+    request: dict = Field(default_factory=dict, description="The command's fields: schedule.read {zone}; "
+                                                            "schedule.add {zones, repeat, start, end, ...}")
+
+
+EXAMPLES = {
+    "add": {"summary": "An operator pauses zone 2 until tomorrow at 8:00",
+            "value": {"action": "schedule.add", "role": "operator",
+                      "request": {"zones": ["zone2", "zone2"], "mode": "suspend", "repeat": "once", "end": "2026-12-06T08:00"}}},
+    "denied": {"summary": "A viewer tries to delete a window",
+               "value": {"action": "schedule.delete", "role": "viewer"}},
+}
+
+
+# ---- the rules
+def _role(role, action):
+    needed = MIN_ROLE[action]
+    if RANK.get(role, 0) < RANK[needed]:
+        raise Denied(403, f"requires role {needed} (you are {role})")
+
+
+def _zone(zone):
+    if zone not in ZONES:
+        raise Denied(404, f"unknown zone '{zone}', zones are {', '.join(ZONES)}")
+
+
+def _new_window(request):
+    """Known zones, duplicates removed; a one-off window not over already, starting now if no
+    start is given; a weekly window with a start time."""
+    zones = list(dict.fromkeys(request.get("zones") or []))
+    if not zones:
+        raise Denied(422, "no zone given")
+    for zone in zones:
+        _zone(zone)
+    start = request.get("start")
+    if request.get("repeat", "once") == "once":
+        now = localtime.now()
+        try:
+            begin = localtime.parse(start) if start else now
+            end = localtime.parse(request.get("end"))
+        except ValueError as exc:
+            raise Denied(422, str(exc))
+        if end <= now:
+            raise Denied(422, f"the window ends in the past ({localtime.fmt(end)}, now is {localtime.fmt(now)})")
+        start = localtime.fmt(begin)
+    elif not start:
+        raise Denied(422, "a weekly window needs a start time (HH:MM)")
+    return {**request, "zones": zones, "start": start}
+
+
+def decide(command):
+    _role(command.role, command.action)
+    request = command.request
+    if command.action == "schedule.read" and request.get("zone") is not None:
+        _zone(request["zone"])
+    if command.action == "schedule.add":
+        request = _new_window(request)
+    return request
+
+
+# ---- API
+app = FastAPI(title="Command policy",
+              description="Decides whether a user may give a command and whether the command makes sense. "
+                          "Every route except /health needs a service token.")
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.post("/check", dependencies=[Depends(require_service)])
+def check(command: Command = Body(openapi_examples=EXAMPLES)) -> dict:
+    """Allowed: {allowed: true, request} (schedule.add: zones without duplicates, start filled in).
+    Not allowed: {allowed: false, status, reason}."""
+    try:
+        return {"allowed": True, "request": decide(command)}
+    except Denied as denied:
+        return {"allowed": False, "status": denied.status, "reason": denied.reason}
+
+
+if __name__ == "__main__":
+    secret()    # fail at startup, not at the first request, if JWT_SECRET is missing
+    uvicorn.run(app, host="0.0.0.0", port=PORT)

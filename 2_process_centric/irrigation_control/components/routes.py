@@ -24,7 +24,7 @@ def user_token(request: Request, _=Depends(bearer)):
 class ScheduleIn(BaseModel):
     zones: list[str] = Field(min_length=1, description="Zones the window applies to, e.g. [\"zone2\"]")
     mode: Literal["suspend", "irrigate"] = Field(
-        description="suspend: no irrigation; irrigate: water up to the stop level. Outside windows: auto")
+        description="suspend: no irrigation; irrigate: sprinklers on for the whole window. Outside windows: auto")
     repeat: Literal["once", "weekly"] = Field("once", description="once: a single period; weekly: every week")
     start: Optional[str] = Field(None, description="once: YYYY-MM-DDTHH:MM, default now; weekly: HH:MM")
     end: str = Field(description="once: YYYY-MM-DDTHH:MM; weekly: HH:MM (before start = the next day)")
@@ -51,8 +51,9 @@ async def create_schedule(body: ScheduleIn = Body(openapi_examples=EXAMPLES), to
     4. scheduler + field adapter: apply the resulting modes now
     """
     user = await clients.current_user(token)
-    zones, start = policy.check_new_schedule(user, body)
-    fields = body.model_dump(exclude={"zones"}) | {"start": start, "created_by": user["email"]}
+    checked = await policy.check("schedule.add", user, body.model_dump())
+    zones = checked["zones"]
+    fields = body.model_dump(exclude={"zones"}) | {"start": checked["start"], "created_by": user["email"]}
     # One window per zone, the same fields every time: if the first is accepted, the others are too.
     windows = [await clients.create_window(fields | {"zone": zone}) for zone in zones]
     modes, applied = await apply_modes()
@@ -68,10 +69,9 @@ async def list_schedules(start: Optional[str] = Query(None, alias="from", descri
     `now` the current mode of each zone, `timeline` the effective modes (overlaps resolved:
     suspend > irrigate > auto) and `windows` what was scheduled, with the id to delete it.
 
-    1. identity: the user  2. scheduler: modes, timeline and occurrences, in parallel
+    1. identity: the user  2. command policy  3. scheduler: modes, timeline and occurrences, in parallel
     """
-    policy.require_role(await clients.current_user(token), "viewer")
-    policy.check_zone(zone)
+    await policy.check("schedule.read", await clients.current_user(token), {"zone": zone})
     period = {"start": start, "end": end, "zone": zone}
     modes, timeline, occurrences = await asyncio.gather(
         clients.scheduler("modes", zone=zone),
@@ -88,7 +88,7 @@ async def delete_schedule(window_id: int, token=Depends(user_token)):
 
     1. identity  2. command policy  3. schedule: delete  4. scheduler + field adapter: apply now
     """
-    policy.require_role(await clients.current_user(token), "operator")
+    await policy.check("schedule.delete", await clients.current_user(token))
     window = await clients.get_window(window_id)
     await clients.delete_window(window_id)
     modes, applied = await apply_modes()

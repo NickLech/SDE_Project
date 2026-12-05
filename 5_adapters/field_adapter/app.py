@@ -49,7 +49,7 @@ client.on_message = on_message
 
 class Mode(BaseModel):
     mode: Literal["auto", "suspend", "irrigate"] = Field(
-        description="auto: the central node decides; suspend: no irrigation; irrigate: water up to the stop level")
+        description="auto: the central node decides; suspend: no irrigation; irrigate: sprinklers on for the whole period")
     until: Optional[str] = Field(None, description="When the mode ends, YYYY-MM-DDTHH:MM (Rome); shown, not enforced")
 
 

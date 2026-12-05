@@ -251,8 +251,8 @@ services:
       IDENTITY_URL: http://identity:5200
       SCHEDULE_URL: http://schedule:5300
       SCHEDULER_URL: http://scheduler:5400
+      COMMAND_POLICY_URL: http://command_policy:5420
       FIELD_ADAPTER_URL: http://field_adapter:5500
-      ZONES: "zone1,zone2,zone3"
     ports:
       - "5600:5600"
     healthcheck:
@@ -267,6 +267,8 @@ services:
       schedule:
         condition: service_healthy
       scheduler:
+        condition: service_healthy
+      command_policy:
         condition: service_healthy
       field_adapter:
         condition: service_healthy
@@ -321,6 +323,25 @@ services:
         condition: service_healthy
       field_adapter:
         condition: service_healthy
+    restart: unless-stopped
+
+  # Command policy (business logic): may the user give the command, does it make sense (asked by
+  # irrigation_control before every schedule change or read). API: http://localhost:5420/docs
+  command_policy:
+    build:
+      context: .
+      dockerfile: 3_business_logic/command_policy/Dockerfile
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      ZONES: "zone1,zone2,zone3"
+    ports:
+      - "5420:5420"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5420/health', timeout=2)"]
+      interval: 10s
+      start_period: 10s
+      timeout: 3s
+      retries: 3
     restart: unless-stopped
 
   # Alert rules (business logic): which changes are notified, and their text. API: http://localhost:5410/docs
@@ -392,8 +413,32 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # Telegram assistant (user interface): the bot. For now it links chats to accounts
-  # (/start <code> from the dashboard, /stop); the LLM assistant comes later.
+  # LLM adapter: the only service that talks to the language model (OpenAI- or Anthropic-
+  # compatible server, set in .env). Without LLM_BASE_URL it answers 503. API: http://localhost:5530/docs
+  llm_adapter:
+    build:
+      context: .
+      dockerfile: 5_adapters/llm_adapter/Dockerfile
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API: ${LLM_API:-openai}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-}
+    ports:
+      - "5530:5530"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5530/health', timeout=2)"]
+      interval: 10s
+      start_period: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+
+  # Telegram assistant (user interface): the bot. It links chats to accounts (/start <code>
+  # from the dashboard, /stop) and answers in words: the LLM (llm_adapter) uses the
+  # dashboard's MCP tools as the chat's user; changes need the user's Confirm.
   telegram_assistant:
     build:
       context: .
@@ -402,12 +447,18 @@ services:
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       TELEGRAM_ADAPTER_URL: http://telegram_adapter:5520
       IDENTITY_URL: http://identity:5200
+      LLM_ADAPTER_URL: http://llm_adapter:5530
+      DASHBOARD_MCP_URL: http://dashboard:8050/_mcp
       DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:8050}
     depends_on:
       identity:
         condition: service_healthy
       telegram_adapter:
         condition: service_healthy
+      llm_adapter:
+        condition: service_healthy
+      dashboard:
+        condition: service_started
     restart: unless-stopped
 
 volumes:

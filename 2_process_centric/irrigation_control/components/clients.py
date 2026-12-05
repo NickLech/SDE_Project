@@ -8,7 +8,8 @@ import httpx
 from fastapi import HTTPException
 
 from common.tokens import create_token
-from components.config import FIELD_ADAPTER_URL, HTTP_TIMEOUT_S, IDENTITY_URL, SCHEDULE_URL, SCHEDULER_URL
+from components.config import (COMMAND_POLICY_URL, FIELD_ADAPTER_URL, HTTP_TIMEOUT_S, IDENTITY_URL, SCHEDULE_URL,
+                               SCHEDULER_URL)
 
 PASS_THROUGH = {401, 403, 404, 422}
 client = httpx.AsyncClient(timeout=HTTP_TIMEOUT_S)
@@ -37,6 +38,12 @@ async def _call(method, url, token=None, **kwargs):
 async def current_user(user_token):
     """{id, email, display_name, role, active}; 401 if the token is invalid, revoked or the user inactive."""
     return await _call("GET", f"{IDENTITY_URL}/users/me", token=user_token)
+
+
+# ---- command policy (business logic): may the user do it, does it make sense
+async def command_policy(action, role, request):
+    """{allowed: true, request} or {allowed: false, status, reason}."""
+    return await _call("POST", f"{COMMAND_POLICY_URL}/check", json={"action": action, "role": role, "request": request})
 
 
 # ---- schedule (data): the stored windows

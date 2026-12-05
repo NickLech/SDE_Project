@@ -1,7 +1,7 @@
 """Field history modal: for one zone from a start (empty: 6 hours before the end) to an end
 time (empty: now, kept up to date), the soil moisture (with the threshold and the irrigations shaded)
-and the air (with the rain shaded). Data comes from mcp_tools.get_field_history(), with the same
-start and end the assistant uses; callbacks are in gui_callbacks.py."""
+and the air (with the rain shaded). Data comes from mcp_tools.field_history(): every sample, while
+the assistant's get_field_history gives a summary and a few samples; callbacks are in gui_callbacks.py."""
 import dash_mantine_components as dmc
 from dash import dcc
 from dash_iconify import DashIconify

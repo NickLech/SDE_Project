@@ -14,6 +14,7 @@ Env: IDENTITY_URL, ALERT_RULES_URL, TELEGRAM_ADAPTER_URL, FIELD_ADAPTER_URL, WAT
 JWT_SECRET. API docs: http://localhost:5900/docs
 """
 import asyncio
+import html
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -60,6 +61,12 @@ def _why(exc):
     return getattr(exc, "detail", None) or f"{type(exc).__name__}: {exc}"
 
 
+def as_html(text):
+    """alert_rules' plain text for Telegram: its first line (the title) in bold."""
+    title, _, rest = text.partition("\n")
+    return f"<b>{html.escape(title, quote=False)}</b>" + (f"\n{html.escape(rest, quote=False)}" if rest else "")
+
+
 async def broadcast(messages, what):
     """Send each message, in order, to every linked chat."""
     if not messages:
@@ -68,7 +75,8 @@ async def broadcast(messages, what):
     sent, failed = 0, []
     for text in messages:
         results = await asyncio.gather(*[_call("POST", f"{TELEGRAM_ADAPTER_URL}/messages",
-                                               json={"chat_id": chat, "text": text}) for chat in chats],
+                                               json={"chat_id": chat, "text": as_html(text), "html": True})
+                                         for chat in chats],
                                        return_exceptions=True)
         errors = [r for r in results if isinstance(r, Exception)]
         failed += errors
