@@ -2,7 +2,7 @@ import dash_mantine_components as dmc
 from dash import html
 from dash_iconify import DashIconify
 
-from core import RADIUS, lock, water_s
+from core import RADIUS, SHADOW, lock, water_s
 from viewmodel import MODES, air_text, chart_series, decision_info, schedule_info, sprinkler_state, spread_text, vpd_text
 
 DECISION_ICONS = {
@@ -34,7 +34,7 @@ def weather_class(info, base="zone"):
 def zone_card(zone):
     return dmc.Paper(
         id={"type": "zone-card", "zone": zone},
-        className="zone", withBorder=True, radius=RADIUS, shadow="sm", p="md", pb="lg",
+        className="zone", withBorder=True, radius=RADIUS, shadow=SHADOW, p="md", pb="lg",
         children=[
             *weather_layers(),
             dmc.Stack(gap="xs", children=[

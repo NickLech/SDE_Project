@@ -51,6 +51,7 @@ CENTRAL_STALE_S = _env("CENTRAL_STALE_S", 5, float)
 PORT = _env("PORT", 8050, int)
 
 RADIUS = _env("RADIUS", "xl")
+SHADOW = _env("SHADOW", "lg")      # of the zone cards and the toolbar boxes: xs, sm, md, lg, xl
 
 SENSOR_IDS = {
     zone: [f"soil-{zone}-{i}" for i in range(1, SENSORS_PER_ZONE + 1)] for zone in ZONES
