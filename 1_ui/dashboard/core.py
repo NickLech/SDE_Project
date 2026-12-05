@@ -29,6 +29,7 @@ MQTT_HOST = _env("MQTT_HOST", "localhost")
 MQTT_PORT = _env("MQTT_PORT", 1883, int)
 CENTRAL_URL = _env("CENTRAL_URL", "http://localhost:5100").rstrip("/")
 IRRIGATION_CONTROL_URL = _env("IRRIGATION_CONTROL_URL", "http://localhost:5600").rstrip("/")
+FIELD_INSIGHT_URL = _env("FIELD_INSIGHT_URL", "http://localhost:5800").rstrip("/")
 IDENTITY_URL = _env("IDENTITY_URL", "http://localhost:5200").rstrip("/")                  # server to server
 IDENTITY_PUBLIC_URL = _env("IDENTITY_PUBLIC_URL", "http://localhost:5200").rstrip("/")    # as seen by the browser
 SERVICE_TIMEOUT_S = 10

@@ -84,6 +84,7 @@ services:
       IDENTITY_PUBLIC_URL: ${IDENTITY_PUBLIC_URL:-http://localhost:5200}  # as seen by the browser
       DEV_LOGIN: ${DEV_LOGIN:-0}
       IRRIGATION_CONTROL_URL: http://irrigation_control:5600   # schedule modal + MCP schedule tools
+      FIELD_INSIGHT_URL: http://field_insight:5800             # history modal + MCP history tools
     ports:
       - "8050:8050"
     depends_on:
@@ -94,6 +95,8 @@ services:
       identity:
         condition: service_healthy
       irrigation_control:
+        condition: service_started
+      field_insight:
         condition: service_started
     restart: unless-stopped
 
@@ -128,14 +131,15 @@ services:
         condition: service_started
     restart: unless-stopped
 
-  # Field adapter: REST in front of the field broker (sets each zone's irrigation mode,
-  # read by central on field/<zone>/irrigation/mode). API: http://localhost:5500/docs
+  # Field adapter: REST in front of the field (sets each zone's irrigation mode, read by
+  # central on field/<zone>/irrigation/mode, and relays central's view). API: http://localhost:5500/docs
   field_adapter:
     build:
       context: .
       dockerfile: 5_adapters/field_adapter/Dockerfile
     environment:
       MQTT_HOST: broker
+      CENTRAL_URL: http://central:5000
       ZONES: "zone1,zone2,zone3"
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
     ports:
@@ -148,6 +152,8 @@ services:
       retries: 3
     depends_on:
       broker:
+        condition: service_healthy
+      central:
         condition: service_healthy
     restart: unless-stopped
 
@@ -250,6 +256,57 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # History (data): samples of every zone over time, kept RETENTION_DAYS days. API: http://localhost:5700/docs
+  history:
+    build:
+      context: .
+      dockerfile: 4_data/history/Dockerfile
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      RETENTION_DAYS: ${HISTORY_RETENTION_DAYS:-30}
+    volumes:
+      - history_data:/data
+    ports:
+      - "5700:5700"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5700/health', timeout=2)"]
+      interval: 10s
+      start_period: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+
+  # Field insight (process-centric): records the field (field adapter -> history) every SAMPLE_S
+  # seconds and gives the samples of a period back. API: http://localhost:5800/docs
+  field_insight:
+    build:
+      context: .
+      dockerfile: 2_process_centric/field_insight/Dockerfile
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      IDENTITY_URL: http://identity:5200
+      HISTORY_URL: http://history:5700
+      FIELD_ADAPTER_URL: http://field_adapter:5500
+      ZONES: "zone1,zone2,zone3"
+      SAMPLE_S: "10"
+    ports:
+      - "5800:5800"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5800/health', timeout=2)"]
+      interval: 10s
+      start_period: 10s
+      timeout: 3s
+      retries: 3
+    depends_on:
+      identity:
+        condition: service_healthy
+      history:
+        condition: service_healthy
+      field_adapter:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   identity_data:
   schedule_data:
+  history_data:
