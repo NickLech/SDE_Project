@@ -54,6 +54,9 @@ def _user_menu():
             children=dmc.Stack(gap="xs", children=[
                 html.Div(id="user-info", children=dmc.Text("loading…", size="sm", c="dimmed")),
                 _telegram_section(),
+                # Admins only (render_user sets its display); opens the Users modal.
+                dmc.Button("Manage users", id="users-open", display="none", fullWidth=True, variant="light",
+                           color="gray", leftSection=DashIconify(icon="tabler:users", width=16)),
                 dmc.Divider(my="xs"),
                 html.A(href="/logout", style={"textDecoration": "none"},
                        children=dmc.Button(

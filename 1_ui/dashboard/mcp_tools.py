@@ -7,13 +7,17 @@ into the tool's JSON schema (Literal -> enum) and their docstring into its descr
 so both are written for the LLM. Every tool acts as its caller, identified
 by the MCP client's Bearer token or by the browser's session cookie: irrigation_control
 checks the caller's role for the schedule, field_insight that the caller is signed in for
-the history and the weather, set_rain_mode checks it here.
+the history and the weather, identity that the caller is an admin for the users, and
+set_rain_mode checks it here with current_user(): the role identity has now, not the one
+written in the token at sign-in.
 
 A change of the schedule is then passed to the notification service, which tells every
 linked Telegram chat.
 """
 import json
 import logging
+import threading
+import time
 from datetime import datetime
 from typing import Annotated, Literal, Optional
 
@@ -28,6 +32,8 @@ from common.tokens import COOKIE_NAME, RANK, decode_token, token_from
 
 log = logging.getLogger("dashboard")
 Zone = Literal[tuple(core.ZONES)]        # the schema lists the real zone names
+Role = Literal["viewer", "operator", "admin"]
+USER_CACHE_S = 30           # how long identity's answer about a session is reused
 Day = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 
@@ -54,6 +60,42 @@ def caller():
     return claims if claims and claims["role"] in RANK else None
 
 
+_users = {}                 # token -> (monotonic time, the user as identity gave it, or None)
+_users_lock = threading.Lock()
+
+
+def current_user(fresh=False):
+    """The signed-in user as identity has them now: {id, email, display_name, role, active,
+    telegram_linked}, or None (no valid token, or revoked, or the user deactivated or removed).
+    Reused for USER_CACHE_S seconds per session unless `fresh`: a change of role or a
+    deactivation reaches the dashboard within that time (at once on an open page, which asks
+    for it fresh every second)."""
+    token = caller_token()
+    if caller() is None:
+        return None
+    now = time.monotonic()
+    with _users_lock:
+        at, user = _users.get(token, (None, None))
+    if at is not None and now - at < USER_CACHE_S and not fresh:
+        return user
+    try:
+        user = core.request_json("GET", core.IDENTITY_URL + "/users/me", token=token)
+    except core.ServiceError:           # 401: revoked, inactive or removed
+        user = None
+    except OSError:                     # identity unreachable: keep its last answer, ask again next time
+        return user
+    with _users_lock:
+        for old in [t for t, (seen, _) in _users.items() if now - seen >= USER_CACHE_S]:
+            del _users[old]
+        _users[token] = (now, user)
+    return user
+
+
+def has_role(role):
+    """Whether the caller has at least `role` (viewer < operator < admin), as identity says now."""
+    return RANK.get((current_user() or {}).get("role"), 0) >= RANK[role]
+
+
 def _now():
     return localtime.fmt(localtime.now())
 
@@ -64,6 +106,10 @@ def _irrigation_control(method, path, body=None, params=None):
 
 def _field_insight(path, params):
     return core.request_json("GET", core.FIELD_INSIGHT_URL + path, params=params, token=caller_token())
+
+
+def _identity(method, path, body=None):
+    return core.request_json(method, core.IDENTITY_URL + path, body, token=caller_token())
 
 
 def _notify_schedule(action, windows):
@@ -122,9 +168,8 @@ def set_rain_mode(mode: Literal["auto", "dry", "rain"]) -> dict:
 
     Returns the mode set.
     """
-    role = (caller() or {}).get("role", "nobody")
-    if RANK.get(role, 0) < RANK["operator"]:
-        raise core.ServiceError(f"requires role operator (you are {role})")
+    if not has_role("operator"):
+        raise core.ServiceError(f"requires role operator (you are {(current_user() or {}).get('role', 'nobody')})")
     # The weather adapter reads field/rain/mode to know whether it controls the rain itself.
     core.client.publish("field/rain/mode", json.dumps({"mode": mode}), qos=1, retain=True)
     if mode != "auto":
@@ -259,10 +304,75 @@ def get_current_user() -> dict:
     Roles: viewer (can only read), operator (can also change the schedule and the rain mode),
     admin (can also manage users).
     """
-    me = core.request_json("GET", core.IDENTITY_URL + "/users/me", token=caller_token())
+    me = current_user(fresh=True)
+    if me is None:
+        raise core.ServiceError("not signed in, or the account is no longer active")
     expires = datetime.fromtimestamp(caller()["exp"], localtime.TIMEZONE)
     return {"email": me["email"], "display_name": me["display_name"], "role": me["role"],
             "session_expires_at": localtime.fmt(expires), "telegram_linked": me["telegram_linked"]}
+
+
+# ---- users (identity): admins only ----------------------------------------------------------
+
+@tool
+def list_users() -> dict:
+    """List the users allowed to sign in. Needs an admin.
+
+    Roles: viewer (can only read), operator (can also change the schedule and the rain mode),
+    admin (can also manage users).
+
+    Returns users: each with id (for update_user and delete_user), email, display_name, role,
+    active (false: cannot sign in), telegram_linked, created_at and last_login_at (UTC).
+    """
+    return {"users": _identity("GET", "/users")}
+
+
+@tool
+def add_user(email: str, role: Role = "viewer", display_name: Optional[str] = None) -> dict:
+    """Allow a Google account to sign in, with a role. Needs an admin.
+
+    Args:
+        email: the Google account, e.g. "mario.rossi@gmail.com".
+        role: "viewer" (can only read), "operator" (can also change the schedule and the rain mode)
+              or "admin" (can also manage users).
+        display_name: optional name shown instead of the email.
+
+    Returns the new user, with its id.
+    """
+    return _identity("POST", "/users", {"email": email, "role": role, "display_name": display_name})
+
+
+@tool
+def update_user(user_id: int, role: Optional[Role] = None, active: Optional[bool] = None,
+                display_name: Optional[str] = None) -> dict:
+    """Change a user's role or name, or deactivate them (they can no longer sign in, and their
+    sessions stop working) or reactivate them. Needs an admin. The last active admin cannot be
+    demoted or deactivated.
+
+    Args:
+        user_id: the id from list_users.
+        role: the new role, "viewer", "operator" or "admin". Default: unchanged.
+        active: false to deactivate, true to reactivate. Default: unchanged.
+        display_name: the new name. Default: unchanged.
+
+    Returns the user after the change.
+    """
+    body = {"role": role, "active": active, "display_name": display_name}
+    return _identity("PATCH", f"/users/{user_id}", {k: v for k, v in body.items() if v is not None})
+
+
+@tool
+def delete_user(user_id: int) -> dict:
+    """Remove a user: they can no longer sign in. Needs an admin. The last active admin cannot be
+    removed. To only stop someone for a while, update_user(active=false) keeps them in the list.
+
+    Args:
+        user_id: the id from list_users.
+
+    Returns the id removed.
+    """
+    _identity("DELETE", f"/users/{user_id}")
+    return {"deleted": user_id}
 
 
 # ---- Telegram link: for the GUI only, not MCP tools (the code is used in a browser) -------

@@ -29,6 +29,7 @@ from components.login import login_page
 from components.panels import zone_modal
 from components.schedule_panel import schedule_modal
 from components.toolbar import toolbar
+from components.users_panel import users_modal
 from components.zone_card import zone_card
 
 log = logging.getLogger("dashboard")
@@ -51,7 +52,8 @@ configure_mcp_server(include_layout=False, include_callbacks=False, include_clie
 
 def serve_layout():
     # Without a request (Dash checks the layout at startup) the dashboard is built for a viewer.
-    user = mcp_tools.caller() if has_request_context() else {"role": "viewer"}
+    # The role is the one identity has now (it may have changed since the sign-in).
+    user = mcp_tools.current_user() if has_request_context() else {"role": "viewer"}
     if user:
         page = dashboard(can_edit=RANK[user["role"]] >= RANK["operator"])
     else:
@@ -72,11 +74,13 @@ def dashboard(can_edit):
         zone_modal(),
         schedule_modal(today=localtime.now().date().isoformat()),
         history_modal(),
+        users_modal(),
         # dmc.Space(h="8rem"),    # clearance below the page
         # Transparent full-screen layer behind the status popover: clicking it closes it.
         # See `.scrim` in dashboard.css and toggle_popover() in gui_callbacks.py.
         html.Div(id="scrim", className="scrim", style={"display": "none"}),
         html.Div(id="user-scrim", className="scrim", style={"display": "none"}),
+        dcc.Location(id="go-to", refresh=True),                 # render_user: to /logout when no longer allowed
         dcc.Store(id="expanded-zone"),
         dcc.Store(id="weather-choice", storage_type="local"),   # the city this browser shows (None: the field's)
         dcc.Interval(id="tick", interval=core.REFRESH_MS),
@@ -93,8 +97,9 @@ OPEN_PREFIXES = ("/assets/", "/_dash-component-suites/")                        
 @app.server.before_request
 def gate():
     if request.path == "/login":        # served by Dash; already signed in -> dashboard
-        return redirect("/") if mcp_tools.caller() else None
-    if request.path in OPEN_PATHS or request.path.startswith(OPEN_PREFIXES) or mcp_tools.caller():
+        return redirect("/") if mcp_tools.current_user() else None
+    # Signed in = a valid token of a user identity still knows as active (asked every 30 s at most).
+    if request.path in OPEN_PATHS or request.path.startswith(OPEN_PREFIXES) or mcp_tools.current_user():
         return None
     if request.method == "GET" and "text/html" in request.headers.get("Accept", ""):
         return redirect("/login")
@@ -118,7 +123,10 @@ if core.DEV_LOGIN:
 @app.server.get("/logout")
 def logout():
     if mcp_tools.caller():
-        core.request_json("POST", core.IDENTITY_URL + "/auth/logout", {}, token=mcp_tools.caller_token())  # revokes it
+        try:
+            core.request_json("POST", core.IDENTITY_URL + "/auth/logout", {}, token=mcp_tools.caller_token())  # revokes it
+        except (core.ServiceError, OSError):
+            pass        # already refused (user deactivated or removed) or identity down: the cookie goes anyway
     response = redirect("/login")
     response.delete_cookie(COOKIE_NAME, path="/")
     return response

@@ -20,10 +20,9 @@ def _icon(name, size=18):
 
 
 def schedule_button():
-    return dmc.Paper(withBorder=True, radius=RADIUS, p="xs", children=dmc.Button(
-        "Schedule", id="schedule-open", variant="light", color="gray", radius=RADIUS, size="compact-md",
-        leftSection=_icon("calendar-time"),
-    ))
+    """In the toolbar, next to History."""
+    return dmc.Button("Schedule", id="schedule-open", variant="light", color="teal", radius=RADIUS,
+                      size="compact-md", leftSection=_icon("calendar-time"))
 
 
 def day_props(month, marks):

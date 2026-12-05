@@ -13,10 +13,11 @@ def _icon(name, size=18):
 
 
 def toolbar(rain_mode, can_edit):
-    """Schedule and History buttons on the left; on the right the weather, the city search
-    and the rain mode (operators and admins only)."""
+    """Schedule and History buttons on the left, in one box; on the right the weather, the city
+    search and the rain mode (operators and admins only)."""
     return dmc.Group(justify="space-between", children=[
-        dmc.Group(gap="md", children=[schedule_button(), history_button()]),
+        dmc.Paper(withBorder=True, radius=RADIUS, p="xs", children=dmc.Group(gap="sm", children=[
+            schedule_button(), history_button()])),
         dmc.Paper(withBorder=True, radius=RADIUS, p="xs", children=dmc.Group(gap="sm", children=[
             _weather_badge(), _city_search(), _rain_selector(rain_mode, can_edit)])),
     ])
