@@ -33,8 +33,11 @@ SOURCES = ["sprinkler", "rain"]
 TICK_S = 5
 KEEPALIVE_S = 10  # short keepalive: the broker fires the Will within seconds of a crash
 INITIAL_MIN, INITIAL_MAX = 45.0, 55.0
-DRY_MIN, DRY_MAX = 1.0, 3.0
-WET_STEP = 10.0
+# Per tick. With the central node's defaults a zone in auto is watered about every 4 minutes
+# (3.5-5 min depending on the weather): it dries from the stop level (70%) to the threshold
+# in a few minutes and an irrigation brings it back up in 10-20 s.
+DRY_MIN, DRY_MAX = 0.35, 0.75
+WET_STEP = 8.0      # sprinkler or rain
 MIN_MOISTURE, MAX_MOISTURE = 10.0, 85.0
 
 STATUS_TOPIC = f"field/{ZONE}/soil/{SENSOR_ID}/status"

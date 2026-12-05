@@ -1,4 +1,5 @@
-from datetime import datetime
+import time
+from datetime import datetime, timedelta
 
 from common import localtime
 from core import SENSOR_IDS, history, lock
@@ -97,21 +98,50 @@ def chart_props(zone):
 
     threshold = points[-1]["thr"] if points else None
     lines = [{"y": threshold, "color": "orange.6"}] if threshold is not None else []
-    bands = _sprinkler_bands(times, [point["on"] for point in points])
-    return data, lines, bands[-6:]
+    return data, lines, bands(times, [point["on"] for point in points], "blue.1")[-6:]
 
 
-def _sprinkler_bands(times, on_flags):
-    bands, start = [], None
-    for index, (label, on) in enumerate(zip(times, on_flags)):
-        if on and start is None:
+def bands(times, flags, color):
+    """Shaded areas (referenceAreas) over each run of true flags, from its first label to the
+    next one after it (to the last label for a run still going)."""
+    areas, start = [], None
+    for label, flag in zip(times, flags):
+        if flag and start is None:
             start = label
-        elif not on and start is not None:
-            bands.append({"x1": start, "x2": times[index - 1], "color": "blue.1"})
+        elif not flag and start is not None:
+            areas.append({"x1": start, "x2": label, "color": color})
             start = None
     if start is not None:
-        bands.append({"x1": start, "x2": times[-1], "color": "blue.1"})
-    return bands
+        areas.append({"x1": start, "x2": times[-1], "color": color})
+    return areas
+
+
+def _sample_times(history):
+    """Every time a sample can have in the asked period, up to now: the recorder takes one every
+    sample_s seconds, on the multiples of sample_s (10:00:00, 10:00:10...)."""
+    step, tz = history["sample_s"], localtime.TIMEZONE
+    first = -(-int(datetime.fromisoformat(history["from"]).replace(tzinfo=tz).timestamp()) // step) * step
+    last = min(datetime.fromisoformat(history["to"]).replace(tzinfo=tz).timestamp(), time.time())
+    return [datetime.fromtimestamp(t, tz).replace(tzinfo=None) for t in range(first, int(last), step)]
+
+
+def history_charts(history):
+    """Data of the history modal's charts from field_insight's /history: (soil rows, irrigation
+    areas, air rows, rain areas). One row per sample time of the asked period, so the axis starts
+    at its start: a time with no sample (before the history begins, or with the system off) is a
+    gap. The labels carry only as much of the date as the period needs to keep them unique."""
+    recorded = {sample["at"]: sample for sample in history["samples"]}
+    times = _sample_times(history)
+    samples = [recorded.get(f"{at:%Y-%m-%dT%H:%M:%S}", {}) for at in times]
+    span = times[-1] - times[0] if times else timedelta(0)
+    fmt = "%H:%M:%S" if span < timedelta(days=1) else "%a %H:%M:%S" if span < timedelta(days=7) else "%-d %b %H:%M:%S"
+    labels = [at.strftime(fmt) for at in times]
+    soil = [{"t": t, "soil": s.get("soil"), "threshold": s.get("threshold")} for t, s in zip(labels, samples)]
+    air = [{"t": t, "temperature": s.get("temperature"), "humidity": s.get("humidity")}
+           for t, s in zip(labels, samples)]
+    irrigation = bands(labels, [s.get("sprinkler", False) for s in samples], "blue.1")
+    rain = bands(labels, [s.get("rain", False) for s in samples], "cyan.1")
+    return soil, irrigation, air, rain
 
 
 # health status

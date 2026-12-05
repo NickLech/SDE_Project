@@ -1,15 +1,17 @@
 """Field adapter: REST in front of the IoT field, so the other services never talk to the
-MQTT broker. It sets the irrigation mode of each zone, published retained on
+MQTT broker or the central node. It sets the irrigation mode of each zone, published retained on
 
   field/<zone>/irrigation/mode   {"mode": "auto"|"suspend"|"irrigate", "until": "YYYY-MM-DDTHH:MM"|null}
 
 where the central node reads it. The adapter subscribes to the same topic, so after a
-restart it still knows the mode of every zone. The field is assumed ideal (broker always up).
+restart it still knows the mode of every zone. It also relays what central reports on every
+zone (GET /zones). The field is assumed ideal (broker and central always up).
 
-Env: MQTT_HOST, MQTT_PORT, ZONES, PORT, JWT_SECRET. API docs: http://localhost:5500/docs
+Env: MQTT_HOST, MQTT_PORT, CENTRAL_URL, ZONES, PORT, JWT_SECRET. API docs: http://localhost:5500/docs
 """
 import json
 import os
+import urllib.request
 from typing import Literal, Optional
 
 import paho.mqtt.client as mqtt
@@ -21,6 +23,7 @@ from common.auth import require_service
 
 MQTT_HOST = os.environ.get("MQTT_HOST", "localhost")
 MQTT_PORT = int(os.environ.get("MQTT_PORT", 1883))
+CENTRAL_URL = os.environ.get("CENTRAL_URL", "http://localhost:5100").rstrip("/")
 ZONES = os.environ.get("ZONES", "zone1,zone2,zone3").split(",")
 PORT = int(os.environ.get("PORT", 5500))
 TOPIC = "field/{zone}/irrigation/mode"
@@ -63,6 +66,17 @@ def health():
 def get_modes() -> dict[str, Mode]:
     """Current mode of every zone (auto if never set)."""
     return modes
+
+
+@app.get("/zones", dependencies=[Depends(require_service)])
+def get_zones():
+    """What the central node reports now, as it is: {"weather", "field_weather", "zones": {<zone>: <view>}},
+    view = {"soil": {"median"}, "sensors": {<sensor_id>: {"state", "value", "suspect"}},
+    "air": {"temperature", "humidity"}, "vpd": {"kpa", "band"}, "sprinkler": {"state"}, "rain",
+    "schedule": {"mode", "until"}, "decision": {"action", "reason", "soil_threshold"}}.
+    A zone is missing until central has its first readings."""
+    with urllib.request.urlopen(f"{CENTRAL_URL}/zones", timeout=3) as response:
+        return json.load(response)
 
 
 @app.put("/zones/{zone}/mode", dependencies=[Depends(require_service)])

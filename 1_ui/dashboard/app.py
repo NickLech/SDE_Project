@@ -24,6 +24,7 @@ import mcp_tools
 from common import localtime
 from common.tokens import COOKIE_NAME, RANK
 from components.header import header
+from components.history_panel import history_modal
 from components.login import login_page
 from components.panels import zone_modal
 from components.schedule_panel import schedule_modal
@@ -70,6 +71,7 @@ def dashboard(can_edit):
         ]),
         zone_modal(),
         schedule_modal(today=localtime.now().date().isoformat()),
+        history_modal(),
         # dmc.Space(h="8rem"),    # clearance below the page
         # Transparent full-screen layer behind the status popover: clicking it closes it.
         # See `.scrim` in dashboard.css and toggle_popover() in gui_callbacks.py.

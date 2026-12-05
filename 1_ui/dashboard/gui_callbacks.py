@@ -17,7 +17,7 @@ from components.login import ERRORS
 from components.schedule_panel import day_marks, day_props, day_timeline, day_title, day_windows
 from components.toolbar import RAIN_MODE_COLORS, weather_badge
 from components.zone_card import decision_row, modal_title, weather_class, zone_facts, zone_hero, zone_name, zone_title
-from viewmodel import chart_props, chart_series, health_checks, sprinkler_state
+from viewmodel import chart_props, chart_series, health_checks, history_charts, sprinkler_state
 
 
 def _zone_info(zones, zone):
@@ -45,10 +45,12 @@ def _can_edit():
     Output("conn", "color"),
     Output("status-details", "children"),
     Output("weather-badge", "children"),
+    Output("weather-city", "placeholder"),
     Input("tick", "n_intervals"),
 )
 def refresh(_n_intervals):
-    """Refresh the zone cards, the connection status and the weather from the latest data."""
+    """Refresh the zone cards, the connection status and the weather (with its city as the city
+    search's placeholder) from the latest data."""
     status = mcp_tools.get_field_status()
     zone_ids = [output["id"]["zone"] for output in ctx.outputs_list[0]]
     info = partial(_zone_info, status["zones"])
@@ -59,7 +61,8 @@ def refresh(_n_intervals):
     checks = health_checks(zone_ids, info, status["central_reachable"], core.connected.is_set())
     color = "red" if any(not ok for _, ok, _ in checks) else "green"
     last_update = status["updated_at"][11:] if status["updated_at"] else "--:--:--"
-    return (*per_zone, color, status_rows(checks, last_update), weather_badge(status["weather"]))
+    city = (status["weather"] or {}).get("location") or "City"
+    return (*per_zone, color, status_rows(checks, last_update), weather_badge(status["weather"]), city)
 
 
 def _zone_row(zone, info, place):
@@ -73,6 +76,7 @@ def _zone_row(zone, info, place):
 
 
 @callback(
+    Output("weather-city", "value"),
     Output("weather-city", "error"),
     Input("weather-city-btn", "n_clicks"),
     Input("weather-city", "n_submit"),   # Enter key
@@ -80,11 +84,12 @@ def _zone_row(zone, info, place):
     prevent_initial_call=True,
 )
 def change_city(_n_clicks, _n_submit, city):
-    """Show the weather of the city typed in the toolbar."""
+    """Show the weather of the city typed in the toolbar. The box is emptied, so that its
+    placeholder shows the new city once found."""
     if not (city or "").strip():
-        return "Enter a city"
+        return no_update, "Enter a city"
     mcp_tools.set_weather_city(city.strip())
-    return False
+    return "", False
 
 
 @callback(
@@ -334,6 +339,44 @@ def delete_schedule_window(_n_clicks, refresh):
     window, place = result["deleted"], mcp_tools.get_field_status()["field_place"]
     return (f"{window['mode'].capitalize()} window of {zone_name(window['zone'], place)} deleted.",
             "green", False, (refresh or 0) + 1)
+
+
+# ---- field history modal --------------------------------------------------------------------
+
+@callback(
+    Output("history-modal", "opened"),
+    Output("history-zone", "data"),
+    Input("history-open", "n_clicks"),
+    prevent_initial_call=True,
+)
+def open_history(_n_clicks):
+    """Open the modal, with the zones named like the cards."""
+    place = mcp_tools.get_field_status()["field_place"]
+    return True, [{"value": zone, "label": zone_name(zone, place)} for zone in core.ZONES]
+
+
+@callback(
+    Output("history-soil", "data"),
+    Output("history-soil", "referenceAreas"),
+    Output("history-air", "data"),
+    Output("history-air", "referenceAreas"),
+    Output("history-alert", "children"),
+    Output("history-alert", "hide"),
+    Input("history-modal", "opened"),
+    Input("history-zone", "value"),
+    Input("history-start", "value"),
+    Input("history-end", "value"),
+    Input("history-tick", "n_intervals"),
+)
+def render_history(opened, zone, start, end, _n_intervals):
+    """The zone from start (empty: 6 hours before the end) to end (empty: now, redrawn every 10 s)."""
+    if not opened or (end and ctx.triggered_id == "history-tick"):
+        raise PreventUpdate
+    try:
+        history = mcp_tools.get_field_history(zone, start=start, end=end)
+    except core.ServiceError as exc:
+        return [], [], [], [], str(exc), False
+    return *history_charts(history), "", True
 
 
 # ---- login page ---------------------------------------------------------------------------

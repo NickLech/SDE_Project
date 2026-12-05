@@ -6,7 +6,8 @@ Only these @tool functions are exposed over MCP (see app.py). Dash turns their t
 into the tool's JSON schema (Literal -> enum) and their docstring into its description,
 so both are written for the LLM. Every tool acts as its caller, identified
 by the MCP client's Bearer token or by the browser's session cookie: irrigation_control
-checks the caller's role for the schedule, set_rain_mode checks it here.
+checks the caller's role for the schedule, field_insight that the caller is signed in for
+the history, set_rain_mode checks it here.
 """
 import json
 from datetime import datetime
@@ -54,6 +55,10 @@ def _now():
 
 def _irrigation_control(method, path, body=None, params=None):
     return core.request_json(method, core.IRRIGATION_CONTROL_URL + path, body, params, caller_token())
+
+
+def _field_insight(path, params):
+    return core.request_json("GET", core.FIELD_INSIGHT_URL + path, params=params, token=caller_token())
 
 
 # ---- field ----------------------------------------------------------------------------
@@ -131,6 +136,31 @@ def set_weather_city(city: Annotated[str, Field(min_length=1, max_length=100)]) 
     # Retained, so the choice survives a restart of the weather adapter.
     core.client.publish("field/weather/location", json.dumps({"city": city}), qos=1, retain=True)
     return {"city": city}
+
+
+# ---- field history (field_insight) --------------------------------------------------------
+
+@tool
+def get_field_history(zone: Zone, start: Optional[str] = None, end: Optional[str] = None) -> dict:
+    """Get what a zone did over a period: every sample recorded, one every 10 seconds (360 per hour),
+    kept for 30 days. Use it for questions about the past ("how was zone 1 in the last hour?");
+    get_field_status has the present. Ask for a short period: a long one returns many samples.
+
+    Args:
+        zone: the zone.
+        start: "YYYY-MM-DDTHH:MM" (Europe/Rome). Default: 6 hours before end.
+        end: same format, excluded. Default: now.
+
+    Returns:
+        current_time: the current Europe/Rome time; use it to turn "yesterday" or "this morning" into dates.
+        sample_s: seconds between two samples.
+        samples: oldest first, each {at, soil, threshold, temperature, humidity, vpd, sprinkler, rain, mode,
+                 reason, sensors}: soil (median of the sensors) and threshold (below it the zone is watered)
+                 in %, temperature in °C, humidity in % RH, vpd in kPa, sprinkler and rain on (true) or off,
+                 the schedule mode, the central node's decision reason and each soil sensor's value.
+                 A missing sample means the system was off.
+    """
+    return {"current_time": _now(), **_field_insight("/history", {"zone": zone, "from": start, "to": end})}
 
 
 # ---- irrigation schedule (irrigation_control) -------------------------------------------

@@ -1,6 +1,7 @@
 import dash_mantine_components as dmc
 from dash_iconify import DashIconify
 
+from components.history_panel import history_button
 from components.schedule_panel import schedule_button
 from core import RADIUS
 
@@ -12,10 +13,10 @@ def _icon(name, size=18):
 
 
 def toolbar(rain_mode, can_edit):
-    """Schedule button on the left; on the right the weather, the city search and the
-    rain mode (operators and admins only)."""
+    """Schedule and History buttons on the left; on the right the weather, the city search
+    and the rain mode (operators and admins only)."""
     return dmc.Group(justify="space-between", children=[
-        schedule_button(),
+        dmc.Group(gap="md", children=[schedule_button(), history_button()]),
         dmc.Paper(withBorder=True, radius=RADIUS, p="xs", children=dmc.Group(gap="sm", children=[
             _weather_badge(), _city_search(), _rain_selector(rain_mode, can_edit)])),
     ])
@@ -23,7 +24,8 @@ def toolbar(rain_mode, can_edit):
 
 def _city_search():
     return dmc.Group(gap=4, wrap="nowrap", children=[
-        dmc.TextInput(id="weather-city", placeholder="City", size="xs", radius=RADIUS, w=130,
+        # The placeholder is the city whose weather is shown (set by the refresh callback).
+        dmc.TextInput(id="weather-city", placeholder="City", size="xs", radius=RADIUS, w=180,
                       inputProps={"maxLength": 100}, leftSection=_icon("map-pin", 14)),
         dmc.Tooltip(
             label="Change weather city",
@@ -39,10 +41,11 @@ def _weather_badge():
 
 
 def weather_badge(weather):
-    """Weather shown in the toolbar: temperature, place, conditions and, if any, an error."""
+    """Weather shown in the toolbar: temperature, conditions and, if any, an error (the place is
+    the city search's placeholder)."""
     if not weather:
         return [dmc.Badge("weather n/a", color="gray", variant="light", size="lg")]
-    parts = [weather.get("location"), weather.get("description"),
+    parts = [weather.get("description"),
              None if weather.get("humidity") is None else f"{weather['humidity']:.0f}% RH",
              None if weather.get("wind_speed") is None else f"{weather['wind_speed']:.1f} m/s"]
     temp = weather.get("temperature")
