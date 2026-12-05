@@ -1,9 +1,11 @@
-"""Telegram links: which chat receives a user's notifications (and, later, talks to the
-assistant as that user).
+"""Telegram links: which chat receives a user's notifications and talks to the assistant
+as that user.
 
 The user asks the dashboard for a one-time code (POST /users/me/telegram) and sends
 "/start <code>" to the bot; the bot (telegram_assistant) hands the code and its chat id
 to POST /telegram/link. A chat belongs to one user at a time; a user has one chat.
+For each message the bot gets a short-lived token of the chat's user
+(POST /telegram/{chat_id}/token), so on the dashboard it has that user's role, no more.
 """
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -12,7 +14,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from common.auth import require_service
-from components.config import TELEGRAM_CODE_TTL_S
+from common.tokens import create_token
+from components.config import TELEGRAM_CODE_TTL_S, TELEGRAM_TOKEN_TTL_S
 from components.db import get_db, iso, log_event, now_iso, user_out
 from components.deps import current_user
 
@@ -71,6 +74,21 @@ def recipients(db=Depends(get_db, scope="function")):
     rows = db.execute("SELECT * FROM users WHERE active = 1 AND telegram_chat_id IS NOT NULL ORDER BY id")
     return [{"id": r["id"], "email": r["email"], "display_name": r["display_name"], "role": r["role"],
              "chat_id": r["telegram_chat_id"]} for r in rows]
+
+
+@router.post("/telegram/{chat_id}/token", dependencies=service)
+def chat_token(chat_id: int, db=Depends(get_db, scope="function")):
+    """A token of the user linked to this chat, valid TELEGRAM_TOKEN_TTL_S seconds: the bot
+    uses the dashboard with it, as that user and with that user's role. 404 if the chat is
+    not linked, 403 if the account is not active. Returns {token, expires_at, user}."""
+    user = db.execute("SELECT * FROM users WHERE telegram_chat_id = ?", (chat_id,)).fetchone()
+    if user is None:
+        raise HTTPException(404, "this chat is not linked")
+    if not user["active"]:
+        raise HTTPException(403, "this account is not active")
+    token = create_token(user["id"], user["role"], TELEGRAM_TOKEN_TTL_S, email=user["email"])
+    expires = iso(datetime.now(timezone.utc) + timedelta(seconds=TELEGRAM_TOKEN_TTL_S))
+    return {"token": token, "expires_at": expires, "user": user_out(user)}
 
 
 @router.delete("/telegram/{chat_id}", dependencies=service)

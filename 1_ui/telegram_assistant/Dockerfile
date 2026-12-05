@@ -9,8 +9,8 @@ WORKDIR /app
 COPY 1_ui/telegram_assistant/requirements.txt .
 RUN pip install -r requirements.txt
 
-COPY common/__init__.py common/tokens.py ./common/
-COPY 1_ui/telegram_assistant/app.py ./
+COPY common/__init__.py common/tokens.py common/localtime.py ./common/
+COPY 1_ui/telegram_assistant/*.py ./
 RUN useradd --system --no-create-home assistant
 USER assistant
 

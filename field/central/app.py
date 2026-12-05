@@ -21,14 +21,15 @@ Inputs, HTTP (every TICK_S; "{zone}" in the base URL is replaced by the zone nam
 Decision, every TICK_S for each zone. Precedence: manual > suspend > irrigate > auto.
 - manual    central leaves the zone alone until the command ends
 - suspend   no irrigation: a running one is stopped
-- irrigate  water up to SOIL_STOP, SPRINKLER_MAX_S per irrigation
+- irrigate  the sprinkler stays on for the whole window, whatever the soil and the rain
+            (an "on" for IRRIGATE_S, renewed halfway); it is turned off when the window ends
 - auto      water when the soil drops below a threshold; the drier the air (higher VPD),
             the earlier and the longer:
               threshold = SOIL_DRY_BASE + VPD_GAIN * (VPD - VPD_REF)
               duration  = IRRIGATION_S * (1 + max(0, VPD - VPD_REF)), at most SPRINKLER_MAX_S
-            and stop at SOIL_STOP
-Rain stops and blocks every irrigation. A new irrigation starts at least COOLDOWN_S
-after the last command (for a manual one, after its end).
+            and stop at SOIL_STOP; rain stops and blocks it
+A new irrigation starts at least COOLDOWN_S after the last command (for a manual one,
+after its end).
 
 HTTP API (PORT):
 - GET /health         {"status": "ok"}
@@ -69,6 +70,7 @@ IRRIGATION_S = 20           # s: auto irrigation at VPD <= VPD_REF
 SPRINKLER_MAX_S = 120       # s: longest irrigation started by central
 SPRINKLER_DEFAULT_S = 30    # s: a command without duration_s (same default as the sprinkler)
 COOLDOWN_S = 60             # s: from a command to the next start
+IRRIGATE_S = 60             # s: "on" command of an irrigate window, renewed every IRRIGATE_S / 2
 
 # What central knows about each zone (time.monotonic() times), updated by MQTT messages.
 field = {zone: {
@@ -78,6 +80,7 @@ field = {zone: {
     "schedule": {"mode": "auto", "until": None},
     "manual_until": 0.0,                           # end of the last manual command
     "next_start": 0.0,                             # end of the cooldown
+    "renew_at": 0.0,                               # irrigate window: when to renew the "on" (0: none)
 } for zone in ZONES}
 views = {}                                         # zone -> view served by the API, updated every tick
 weather = {"field_weather": None}                  # latest field/weather/field reading
@@ -122,11 +125,17 @@ def vpd_band(kpa):
 
 def decide(z, soil, threshold, now):
     """Return (action, reason) for one zone: action is "on", "off" or None."""
-    on, raining = z["sprinkler"] == "on", z["rain"] == "on"
+    on, raining, mode = z["sprinkler"] == "on", z["rain"] == "on", z["schedule"]["mode"]
     if now < z["manual_until"]:
         return None, "manual command active"
-    if z["schedule"]["mode"] == "suspend":
+    if mode == "suspend":
         return ("off", "stop") if on else (None, "no irrigation")
+    if mode == "irrigate":                          # on all along the window: no threshold, no rain check
+        if not on and now < z["next_start"]:
+            return None, f"cooldown ({z['next_start'] - now:.0f}s left)"
+        return ("on", "watering") if not on or now >= z["renew_at"] else (None, "watering")
+    if z["renew_at"]:                               # an irrigate window has just ended
+        return ("off", "irrigate window over") if on else (None, "irrigate window over")
     if on:
         if raining:
             return "off", "raining: stop"
@@ -154,11 +163,8 @@ def control_zone(zone, now):
         return                                     # startup: no soil reading yet
     median, kpa, mode = round(statistics.median(soil.values()), 1), vpd_kpa(t, rh), z["schedule"]["mode"]
 
-    if mode == "irrigate":
-        threshold, duration = SOIL_STOP, SPRINKLER_MAX_S
-    else:
-        threshold = SOIL_DRY_BASE + VPD_GAIN * (kpa - VPD_REF)
-        duration = min(SPRINKLER_MAX_S, IRRIGATION_S * (1 + max(0, kpa - VPD_REF)))
+    threshold = SOIL_DRY_BASE + VPD_GAIN * (kpa - VPD_REF)
+    duration = IRRIGATE_S if mode == "irrigate" else min(SPRINKLER_MAX_S, IRRIGATION_S * (1 + max(0, kpa - VPD_REF)))
     action, reason = decide(z, median, threshold, now)
     if mode != "auto":
         reason = f"{mode} by schedule: {reason}"
@@ -166,7 +172,12 @@ def control_zone(zone, now):
         cmd = {"action": action, "source": "central"} | ({"duration_s": round(duration)} if action == "on" else {})
         client.publish(f"field/{zone}/sprinkler/cmd", json.dumps(cmd), qos=1)
         z["next_start"] = now + COOLDOWN_S
-        print(f"{zone}: {cmd} ({reason})")
+        if not (mode == "irrigate" and z["renew_at"]):     # the start of an irrigate window, not each renewal
+            print(f"{zone}: {cmd} ({reason})")
+    if mode == "irrigate" and action == "on":
+        z["renew_at"] = now + IRRIGATE_S / 2
+    elif mode != "irrigate":
+        z["renew_at"] = 0.0
 
     views[zone] = {
         "soil": {"median": median},

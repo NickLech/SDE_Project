@@ -1,6 +1,7 @@
 """What the dashboard can do, one function per action: the MCP tools of the AI assistant,
 which the GUI (gui_callbacks.py) calls too, so the browser and the assistant go through
-the same code.
+the same code. One exception: the History window draws every sample (field_history), the
+assistant gets a summary and a few samples (get_field_history), which fit in its context.
 
 Only these @tool functions are exposed over MCP (see app.py). Dash turns their type hints
 into the tool's JSON schema (Literal -> enum) and their docstring into its description,
@@ -14,6 +15,7 @@ written in the token at sign-in.
 A change of the schedule is then passed to the notification service, which tells every
 linked Telegram chat.
 """
+import base64
 import json
 import logging
 import threading
@@ -26,6 +28,7 @@ from dash.mcp import mcp_enabled
 from flask import request
 from pydantic import Field, validate_call
 
+import charts
 import core
 from common import localtime
 from common.tokens import COOKIE_NAME, RANK, decode_token, token_from
@@ -126,27 +129,18 @@ def _notify_schedule(action, windows):
 
 @tool
 def get_field_status(zone: Optional[Zone] = None) -> dict:
-    """Get the live state of the field, refreshed every second from the central node.
-
-    For each zone:
-      soil        median: soil moisture (%), the median of the zone's sensors
-      sensors     each soil sensor: value (%) and suspect (far from the median)
-      air         temperature (°C) and humidity (% RH)
-      vpd         vapour pressure deficit: kpa, and band ("low" = too humid, "optimal", "stress" = too dry)
-      sprinkler   state: "on" or "off"
-      rain        "on" or "off"
-      schedule    mode from the irrigation schedule ("auto", "suspend" or "irrigate") and until when
-      decision    the central node's latest decision: action ("on", "off" or null), reason, and
-                  soil_threshold (the moisture below which it irrigates)
+    """Get the live state of the field (refreshed every second).
 
     Args:
         zone: only this zone. Default: every zone.
 
-    Returns:
-        updated_at: when the data arrived (Europe/Rome). central_reachable: false means no data.
-        rain_mode: the rain override set with set_rain_mode.
-        field_place: where the field is (the place of its weather, OpenWeather; see get_weather).
-        zones: the state of each zone.
+    Returns field_place (where the field is), central_reachable (false: no data), updated_at,
+    rain_mode (the dashboard's rain override) and, for each zone:
+      soil.median (%, the median of its sensors); sensors: each one's value (%) and suspect (far
+      from the median); air: temperature (°C), humidity (% RH); vpd: kpa and band (low = too humid,
+      optimal, stress = too dry); sprinkler.state and rain ("on"/"off"); schedule: mode (auto,
+      suspend, irrigate) and until; decision: the central node's last action, reason and
+      soil_threshold (in auto, the zone is watered below it).
     """
     zones, reachable, updated = core.snapshot()
     return {
@@ -158,7 +152,7 @@ def get_field_status(zone: Optional[Zone] = None) -> dict:
     }
 
 
-@tool
+# @tool
 def set_rain_mode(mode: Literal["auto", "dry", "rain"]) -> dict:
     """Override the rain on every zone (a control of the field simulator). Needs an operator or admin.
 
@@ -195,28 +189,77 @@ def get_weather(city: Optional[Annotated[str, Field(min_length=1, max_length=100
 
 
 # ---- field history (field_insight) --------------------------------------------------------
+HISTORY_POINTS = 60         # samples get_field_history returns at most: enough to tell a trend
+SAMPLE_KEYS = ("at", "soil", "threshold", "temperature", "humidity", "vpd", "sprinkler", "rain", "mode")
+
+
+def field_history(zone, start=None, end=None):
+    """Every sample of a zone over a period, one every 10 s (the History window draws them all)."""
+    return _field_insight("/history", {"zone": zone, "from": start, "to": end})
+
 
 @tool
 def get_field_history(zone: Zone, start: Optional[str] = None, end: Optional[str] = None) -> dict:
-    """Get what a zone did over a period: every sample recorded, one every 10 seconds (360 per hour),
-    kept for 30 days. Use it for questions about the past ("how was zone 1 in the last hour?");
-    get_field_status has the present. Ask for a short period: a long one returns many samples.
+    """Get what a zone did over a period: a summary of it and up to 60 samples, evenly spaced.
+    For questions about the past ("how was zone 1 this morning?", "when was it last watered?");
+    get_field_status has the present.
 
     Args:
         zone: the zone.
         start: "YYYY-MM-DDTHH:MM" (Europe/Rome). Default: 6 hours before end.
         end: same format, excluded. Default: now.
 
+    Example: "When was zone 1 last watered?": zone="zone1", then summary.watered.latest[-1];
+        if watered.times is 0, ask again with an earlier start (e.g. 24 hours before).
+
     Returns:
-        current_time: the current Europe/Rome time; use it to turn "yesterday" or "this morning" into dates.
-        sample_s: seconds between two samples.
-        samples: oldest first, each {at, soil, threshold, temperature, humidity, vpd, sprinkler, rain, mode,
-                 reason, sensors}: soil (median of the sensors) and threshold (below it the zone is watered)
-                 in %, temperature in °C, humidity in % RH, vpd in kPa, sprinkler and rain on (true) or off,
-                 the schedule mode, the central node's decision reason and each soil sensor's value.
-                 A missing sample means the system was off.
+        current_time: now (Europe/Rome), to turn "yesterday" or "this morning" into dates.
+        summary: the whole period: soil, threshold, temperature, humidity ({min, max, last});
+                 watered and rained ({times, total, latest: the last 10 periods as [start, end, duration]}).
+        samples: oldest first, each {at, soil, threshold, temperature, humidity, vpd, sprinkler, rain,
+                 mode} in %, °C, % RH and kPa. A short irrigation may fall between two samples: the
+                 summary has every one.
     """
-    return {"current_time": _now(), **_field_insight("/history", {"zone": zone, "from": start, "to": end})}
+    history = field_history(zone, start, end)
+    step = -(-len(history["samples"]) // HISTORY_POINTS) or 1
+    return {"current_time": _now(), "from": history["from"], "to": history["to"], "summary": charts.summary(history),
+            "samples": [{key: sample.get(key) for key in SAMPLE_KEYS} for sample in history["samples"][::step]]}
+
+
+@tool
+def get_history_chart(zone: Zone, start: str, end: Optional[str] = None) -> dict:
+    """Draw what a zone did over a period, as a picture: soil moisture with its threshold and the
+    irrigation periods, then air temperature and humidity with the rain periods. Use it when the
+    user wants to see a chart or a trend.
+
+    Args:
+        zone: the zone.
+        start: "YYYY-MM-DDTHH:MM" (Europe/Rome): the start of the period asked, or of the period
+               the conversation is about; if none was said, 6 hours ago.
+        end: same format, excluded. Default: now.
+
+    Examples, asked at 14:30 on 2026-12-05:
+        "Show me zone 1 in the last hour": zone="zone1", start="2026-12-05T13:30"
+        "Can you show me the plot?", after talking about the last 3 hours: start="2026-12-05T11:30"
+
+    Returns:
+        image: the chart, {mime_type: "image/png", data: base64}. A chat client shows it to the user.
+        title, from, to: what it shows.
+        summary: figures to comment on it, as in get_field_history.
+    """
+    history = field_history(zone, start, end)
+    first, last = (datetime.fromisoformat(history[key]) for key in ("from", "to"))
+    period = f"{first:%a %-d %b} · {first:%H:%M} → {last:%H:%M}" if first.date() == last.date() \
+        else f"{first:%a %-d %b %H:%M} → {last:%a %-d %b %H:%M}"
+    name = f"{core.field_place() or 'Zone'} #{zone.removeprefix('zone')}"
+    title = f"{name} · {period}"
+    try:
+        image = charts.png(charts.history_figure(history, name, period))
+    except Exception as exc:       # Kaleido or its Chrome missing or failing
+        log.warning("chart not drawn: %s: %s", type(exc).__name__, exc)
+        raise core.ServiceError(f"the chart could not be drawn ({type(exc).__name__})")
+    return {"title": title, "from": history["from"], "to": history["to"], "summary": charts.summary(history),
+            "image": {"mime_type": "image/png", "data": base64.b64encode(image).decode("ascii")}}
 
 
 # ---- irrigation schedule (irrigation_control) -------------------------------------------
@@ -224,14 +267,12 @@ def get_field_history(zone: Zone, start: Optional[str] = None, end: Optional[str
 @tool
 def get_irrigation_schedule(start: Optional[str] = None, end: Optional[str] = None,
                             zone: Optional[Zone] = None) -> dict:
-    """Get the irrigation schedule of the field: the current mode of each zone and the planned windows.
+    """Get the irrigation schedule: the current mode of each zone and the planned windows.
 
-    Every zone is always in one mode:
-      auto      the default: the central node decides from soil moisture and air conditions
-      suspend   no irrigation at all
-      irrigate  the zone is watered up to the stop level of soil moisture
+    Modes: auto (the default: the central node waters from soil moisture and air), suspend (no
+    irrigation), irrigate (sprinklers on for the whole window, whatever the soil and the rain).
     A window sets suspend or irrigate for a period; outside every window a zone is in auto.
-    When windows overlap, suspend wins over irrigate, which wins over auto.
+    Where windows overlap, suspend wins.
 
     Args:
         start: first day or time to show, "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM" (Europe/Rome). Default: today.
@@ -253,13 +294,11 @@ def add_irrigation_window(zones: list[Zone], mode: Literal["suspend", "irrigate"
                           start: Optional[str] = None, repeat: Literal["once", "weekly"] = "once",
                           days: Optional[list[Day]] = None, note: Optional[str] = None) -> dict:
     """Schedule a window that suspends or forces irrigation on one or more zones. Needs an operator or admin.
-
-    Times are Europe/Rome. Check current_time with get_irrigation_schedule to resolve words like "tomorrow".
-    Overlapping windows are allowed: suspend wins over irrigate.
+    Times are Europe/Rome; the user's message has the current date and time, to resolve "tomorrow".
 
     Args:
         zones: the zones, e.g. ["zone2"].
-        mode: "suspend" (no irrigation) or "irrigate" (water up to the stop level).
+        mode: "suspend" (no irrigation) or "irrigate" (sprinklers on for the whole window).
         end: when the window ends. once: "YYYY-MM-DDTHH:MM"; weekly: "HH:MM" (earlier than start = the next day).
         start: when it starts. once: "YYYY-MM-DDTHH:MM", omit it to start now; weekly: "HH:MM", required.
         repeat: "once" for a single period, "weekly" to repeat it every week on `days`.

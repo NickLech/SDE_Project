@@ -34,7 +34,7 @@ def clock(value):
 
 class NewWindow(BaseModel):
     zone: str = Field(min_length=1, description="Zone name, e.g. zone1")
-    mode: Mode = Field(description="suspend: no irrigation; irrigate: water up to the stop level")
+    mode: Mode = Field(description="suspend: no irrigation; irrigate: sprinklers on for the whole window")
     repeat: Repeat = Field("once", description="once: a single period; weekly: every week on `days`")
     start: str = Field(description="once: YYYY-MM-DDTHH:MM; weekly: HH:MM (Europe/Rome)")
     end: str = Field(description="once: after start; weekly: HH:MM, before start = ends the next day")

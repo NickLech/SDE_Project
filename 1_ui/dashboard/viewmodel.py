@@ -48,14 +48,16 @@ def decision_info(info):
     reason = (decision.get("reason") or "").removeprefix(f"{mode} by schedule: ")
     running = (info.get("sprinkler") or {}).get("state") == "on"
 
-    # A stop that was just commanded (rain, stop level) outranks the still-open valve.
+    # A stop that was just commanded (rain, stop level, end of a window) outranks the still-open valve.
     if action == "off":
         return "Stopped", reason, "gray", False
     if running or action == "on":
+        if mode == "irrigate":                      # on for the whole window, whatever the soil
+            return "Irrigating", "by schedule", "blue", True
         detail = f"soil below {threshold:.0f}%" if threshold is not None else reason
         return "Irrigating", detail, "blue", True
-    if mode == "suspend":
-        return "Hold", reason, "gray", False        # "no irrigation", whatever the threshold
+    if mode in ("suspend", "irrigate"):
+        return "Hold", reason, "gray", False        # e.g. "no irrigation", whatever the threshold
     if threshold is not None:
         return "Hold", f"irrigate below {threshold:.0f}%", "gray", False
     return "Idle", reason or "no decision yet", "gray", False
@@ -116,7 +118,7 @@ def bands(times, flags, color):
     return areas
 
 
-def _sample_times(history):
+def sample_times(history):
     """Every time a sample can have in the asked period, up to now: the recorder takes one every
     sample_s seconds, on the multiples of sample_s (10:00:00, 10:00:10...)."""
     step, tz = history["sample_s"], localtime.TIMEZONE
@@ -131,7 +133,7 @@ def history_charts(history):
     at its start: a time with no sample (before the history begins, or with the system off) is a
     gap. The labels carry only as much of the date as the period needs to keep them unique."""
     recorded = {sample["at"]: sample for sample in history["samples"]}
-    times = _sample_times(history)
+    times = sample_times(history)
     samples = [recorded.get(f"{at:%Y-%m-%dT%H:%M:%S}", {}) for at in times]
     span = times[-1] - times[0] if times else timedelta(0)
     fmt = "%H:%M:%S" if span < timedelta(days=1) else "%a %H:%M:%S" if span < timedelta(days=7) else "%-d %b %H:%M:%S"
