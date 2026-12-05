@@ -12,9 +12,8 @@ Inputs, MQTT (all under field/<zone>/):
 - rain/state         {"state": "on"|"off"} (from the weather adapter, or the dashboard's override)
 - irrigation/mode    {"mode": "auto"|"suspend"|"irrigate", "until": "YYYY-MM-DDTHH:MM"|null}
                      (from the field adapter)
-and, from the weather adapter, two OpenWeather readings served as they are:
-- field/weather          the place shown on the dashboard (a city chosen by the user)
-- field/weather/field    the field's own place
+and, from the weather adapter, the OpenWeather reading of the field's place, served as it is:
+- field/weather/field
 Inputs, HTTP (every TICK_S; "{zone}" in the base URL is replaced by the zone name):
 - GET <TEMPERATURE_URL>/zones/<zone>/temperature   {"value": degC}
 - GET <HUMIDITY_URL>/zones/<zone>/humidity         {"value": %RH}
@@ -33,8 +32,7 @@ after the last command (for a manual one, after its end).
 
 HTTP API (PORT):
 - GET /health         {"status": "ok"}
-- GET /zones          {"weather", "field_weather", "zones": {<zone>: <view>}}
-- GET /weather        the reading of field/weather (also for the Telegram bot), 503 until the first one
+- GET /zones          {"field_weather", "zones": {<zone>: <view>}}
 - GET /zones/<zone>   <view> with "zone" added
   <view> = {"soil": {"median"}, "sensors": {<sensor_id>: {"state", "value", "suspect"}},
             "air": {"temperature", "humidity"}, "vpd": {"kpa", "band"}, "sprinkler": {"state"},
@@ -82,7 +80,7 @@ field = {zone: {
     "next_start": 0.0,                             # end of the cooldown
 } for zone in ZONES}
 views = {}                                         # zone -> view served by the API, updated every tick
-weather = {"weather": None, "field_weather": None} # latest field/weather and field/weather/field readings
+weather = {"field_weather": None}                  # latest field/weather/field reading
 
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="central")
 
@@ -90,8 +88,6 @@ client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="central")
 def on_message(client, userdata, msg):
     data, now = json.loads(msg.payload), time.monotonic()
     match msg.topic.split("/"):
-        case ["field", "weather"]:
-            weather["weather"] = data
         case ["field", "weather", "field"]:
             weather["field_weather"] = data
         case ["field", zone, "soil", sensor_id]:
@@ -200,10 +196,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, {"status": "ok"})
             case ["zones"]:
                 self.reply(200, {**weather, "zones": views})
-            case ["weather"] if weather["weather"]:
-                self.reply(200, weather["weather"])
-            case ["weather"]:
-                self.reply(503, {"error": "no weather reading yet"})
             case ["zones", zone] if zone in views:
                 self.reply(200, {"zone": zone, **views[zone]})
             case _:
@@ -227,7 +219,7 @@ def main():
     client.connect(MQTT_HOST, MQTT_PORT)
     client.subscribe([(f"field/+/{topic}", 1) for topic in
                       ("soil/+", "sprinkler/state", "sprinkler/cmd", "rain/state", "irrigation/mode")]
-                     + [("field/weather", 1), ("field/weather/field", 1)])
+                     + [("field/weather/field", 1)])
     client.loop_start()
     threading.Thread(target=control_loop, daemon=True).start()
     print(f"central started: zones {ZONES}, port {PORT}")

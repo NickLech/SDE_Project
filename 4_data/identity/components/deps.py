@@ -8,7 +8,7 @@ from common.tokens import RANK
 from components.db import get_db
 
 
-def current_user(principal=Depends(get_principal), db=Depends(get_db)):
+def current_user(principal=Depends(get_principal), db=Depends(get_db, scope="function")):
     if principal["role"] == "service":
         raise HTTPException(403, "user token required")
     if db.execute("SELECT 1 FROM revoked_tokens WHERE jti = ?", (principal["jti"],)).fetchone():

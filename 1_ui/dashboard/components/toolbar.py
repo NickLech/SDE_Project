@@ -24,11 +24,11 @@ def toolbar(rain_mode, can_edit):
 
 def _city_search():
     return dmc.Group(gap=4, wrap="nowrap", children=[
-        # The placeholder is the city whose weather is shown (set by the refresh callback).
+        # The placeholder is the city whose weather is shown (set by show_weather).
         dmc.TextInput(id="weather-city", placeholder="City", size="xs", radius=RADIUS, w=180,
                       inputProps={"maxLength": 100}, leftSection=_icon("map-pin", 14)),
         dmc.Tooltip(
-            label="Change weather city",
+            label="Show the weather of this city (empty: the field's place)",
             children=dmc.ActionIcon(_icon("search", 16), id="weather-city-btn",
                                     variant="default", radius=RADIUS, size="md"),
         ),
@@ -41,8 +41,8 @@ def _weather_badge():
 
 
 def weather_badge(weather):
-    """Weather shown in the toolbar: temperature, conditions and, if any, an error (the place is
-    the city search's placeholder)."""
+    """Weather shown in the toolbar: temperature and conditions (the place is the city search's
+    placeholder)."""
     if not weather:
         return [dmc.Badge("weather n/a", color="gray", variant="light", size="lg")]
     parts = [weather.get("description"),
@@ -50,7 +50,7 @@ def weather_badge(weather):
              None if weather.get("wind_speed") is None else f"{weather['wind_speed']:.1f} m/s"]
     temp = weather.get("temperature")
     raining = weather.get("raining")
-    badges = [dmc.Badge(
+    return [dmc.Badge(
         dmc.Group(gap=6, wrap="nowrap", align="center", children=[
             _icon("cloud-rain" if raining else "cloud", 16),
             dmc.Text("--" if temp is None else f"{temp:.1f} °C", size="md", fw=700, mr="xs"),
@@ -58,9 +58,6 @@ def weather_badge(weather):
         ]),
         color="cyan" if raining else "blue", variant="light", size="xl",
     )]
-    if weather.get("error"):
-        badges.append(dmc.Badge(weather["error"], color="red", variant="light", size="lg"))
-    return badges
 
 
 def _rain_selector(mode, can_edit):

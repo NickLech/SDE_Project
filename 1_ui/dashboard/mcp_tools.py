@@ -7,9 +7,13 @@ into the tool's JSON schema (Literal -> enum) and their docstring into its descr
 so both are written for the LLM. Every tool acts as its caller, identified
 by the MCP client's Bearer token or by the browser's session cookie: irrigation_control
 checks the caller's role for the schedule, field_insight that the caller is signed in for
-the history, set_rain_mode checks it here.
+the history and the weather, set_rain_mode checks it here.
+
+A change of the schedule is then passed to the notification service, which tells every
+linked Telegram chat.
 """
 import json
+import logging
 from datetime import datetime
 from typing import Annotated, Literal, Optional
 
@@ -22,6 +26,7 @@ import core
 from common import localtime
 from common.tokens import COOKIE_NAME, RANK, decode_token, token_from
 
+log = logging.getLogger("dashboard")
 Zone = Literal[tuple(core.ZONES)]        # the schema lists the real zone names
 Day = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
@@ -61,6 +66,16 @@ def _field_insight(path, params):
     return core.request_json("GET", core.FIELD_INSIGHT_URL + path, params=params, token=caller_token())
 
 
+def _notify_schedule(action, windows):
+    """Pass a done schedule change to the notification service, which sends it to every linked
+    Telegram chat. Best effort: the change stands even if this fails."""
+    try:
+        core.request_json("POST", core.NOTIFICATION_URL + "/notify/schedule",
+                          {"action": action, "windows": windows}, token=caller_token())
+    except (core.ServiceError, OSError) as exc:
+        log.warning("schedule %s not notified: %s", action, exc)
+
+
 # ---- field ----------------------------------------------------------------------------
 
 @tool
@@ -84,9 +99,7 @@ def get_field_status(zone: Optional[Zone] = None) -> dict:
     Returns:
         updated_at: when the data arrived (Europe/Rome). central_reachable: false means no data.
         rain_mode: the rain override set with set_rain_mode.
-        field_place: where the field is (the place of its weather, OpenWeather).
-        weather: the weather of the city shown on the dashboard (set_weather_city): temperature,
-                 humidity, wind_speed, description, raining, location, error. Null until the first reading.
+        field_place: where the field is (the place of its weather, OpenWeather; see get_weather).
         zones: the state of each zone.
     """
     zones, reachable, updated = core.snapshot()
@@ -95,7 +108,6 @@ def get_field_status(zone: Optional[Zone] = None) -> dict:
         "central_reachable": reachable,
         "rain_mode": core.rain_mode,
         "field_place": core.field_place(),
-        "weather": core.weather(),
         "zones": {name: view for name, view in zones.items() if zone in (None, name)},
     }
 
@@ -123,19 +135,18 @@ def set_rain_mode(mode: Literal["auto", "dry", "rain"]) -> dict:
 
 
 @tool
-def set_weather_city(city: Annotated[str, Field(min_length=1, max_length=100)]) -> dict:
-    """Show the weather of another city on the dashboard. Only the display changes: the field's
-    sensors and rain keep following the field's own place (field_place of get_field_status).
+def get_weather(city: Optional[Annotated[str, Field(min_length=1, max_length=100)]] = None) -> dict:
+    """Get the current weather (OpenWeather) of a city, or of the field's own place. Only the field's
+    place drives the field: its sensors and rain follow it whatever city is looked at.
 
     Args:
         city: a city name, optionally with the country code, e.g. "Trento" or "Paris,FR".
+              Default: the field's place (field_place of get_field_status).
 
-    Returns the city asked for. The weather adapter looks it up within a few seconds; read the result
-    with get_field_status (weather.location, or weather.error if the city is unknown).
+    Returns temperature (°C), humidity (% RH), wind_speed (m/s), description, raining (true/false),
+    location (the place found), lat, lon and updated_at (UTC). An unknown city is an error.
     """
-    # Retained, so the choice survives a restart of the weather adapter.
-    core.client.publish("field/weather/location", json.dumps({"city": city}), qos=1, retain=True)
-    return {"city": city}
+    return _field_insight("/weather", {"city": city})
 
 
 # ---- field history (field_insight) --------------------------------------------------------
@@ -219,7 +230,9 @@ def add_irrigation_window(zones: list[Zone], mode: Literal["suspend", "irrigate"
     Returns the stored windows (with their window_id) and the resulting mode of each zone.
     """
     body = {"zones": zones, "mode": mode, "repeat": repeat, "start": start, "end": end, "days": days, "note": note}
-    return {"current_time": _now(), **_irrigation_control("POST", "/schedules", body=body)}
+    result = _irrigation_control("POST", "/schedules", body=body)
+    _notify_schedule("added", result["windows"])
+    return {"current_time": _now(), **result}
 
 
 @tool
@@ -231,14 +244,17 @@ def delete_irrigation_window(window_id: int) -> dict:
 
     Returns the deleted window and the mode of its zone afterwards.
     """
-    return {"current_time": _now(), **_irrigation_control("DELETE", f"/schedules/{window_id}")}
+    result = _irrigation_control("DELETE", f"/schedules/{window_id}")
+    _notify_schedule("deleted", [result["deleted"]])
+    return {"current_time": _now(), **result}
 
 
 # ---- user ---------------------------------------------------------------------------
 
 @tool
 def get_current_user() -> dict:
-    """Get who is using the dashboard: email, name and role of the caller, and when the session expires.
+    """Get who is using the dashboard: email, name and role of the caller, when the session expires,
+    and whether a Telegram chat is linked (it receives the notifications of the field).
 
     Roles: viewer (can only read), operator (can also change the schedule and the rain mode),
     admin (can also manage users).
@@ -246,4 +262,16 @@ def get_current_user() -> dict:
     me = core.request_json("GET", core.IDENTITY_URL + "/users/me", token=caller_token())
     expires = datetime.fromtimestamp(caller()["exp"], localtime.TIMEZONE)
     return {"email": me["email"], "display_name": me["display_name"], "role": me["role"],
-            "session_expires_at": localtime.fmt(expires)}
+            "session_expires_at": localtime.fmt(expires), "telegram_linked": me["telegram_linked"]}
+
+
+# ---- Telegram link: for the GUI only, not MCP tools (the code is used in a browser) -------
+
+def create_telegram_code():
+    """A one-time code for the caller to send to the bot, "/start <code>": {code, expires_at (UTC)}."""
+    return core.request_json("POST", core.IDENTITY_URL + "/users/me/telegram", {}, token=caller_token())
+
+
+def unlink_telegram():
+    """Unlink the caller's Telegram chat."""
+    core.request_json("DELETE", core.IDENTITY_URL + "/users/me/telegram", token=caller_token())

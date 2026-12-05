@@ -1,87 +1,75 @@
-"""Weather adapter (formerly the rain service): real weather from OpenWeather for all zones, single MQTT client.
+"""Weather adapter: real weather from OpenWeather, for the field and for any city.
 
-Env: MQTT_HOST, MQTT_PORT, OPENWEATHER_API_KEY, WEATHER_LAT, WEATHER_LON, WEATHER_POLL_S (600)
+Env: MQTT_HOST, MQTT_PORT, OPENWEATHER_API_KEY, WEATHER_LAT, WEATHER_LON, WEATHER_POLL_S (600),
+     OPENWEATHER_URL (tests only), PORT, JWT_SECRET. API docs: http://localhost:5510/docs
 
-Topics (QoS 1, retained):
-- field/<zone>/rain/state  {"state": "on"|"off"}          (published here)
-- field/rain/mode          {"mode": "auto"|"dry"|"rain"}  (published by the dashboard)
-- field/weather/location   {"city": "Trento,IT"}           (published by the dashboard)
-- field/weather            {"raining", "description", "temperature", "humidity", "wind_speed",
-                            "location", "lat", "lon", "error", "updated_at"}   (published here)
-                           weather SHOWN on the dashboard: follows the searched city
-- field/weather/field      same payload, for the FIXED field place WEATHER_LAT/WEATHER_LON
-                           (published here): read by the temperature and humidity sensors,
-                           and the source of rain/state
+The field: every WEATHER_POLL_S seconds the current weather of the field's place
+(WEATHER_LAT/WEATHER_LON, fixed) is read from the OpenWeather "Current weather" API and
+published (QoS 1, retained):
+- field/weather/field      {"raining", "description", "temperature", "humidity", "wind_speed",
+                            "location", "lat", "lon", "updated_at"}: read by the temperature and
+                            humidity sensors and by central
+- field/<zone>/rain/state  {"state": "on"|"off"}: it is raining when the condition is
+                            thunderstorm (2xx), drizzle (3xx) or rain (5xx), or rain volume is reported
+rain/state is published only in rain mode "auto" (field/rain/mode, set by the dashboard). In
+"dry"/"rain" the dashboard owns it: polling goes on but rain/state is left alone; switching
+back to "auto" republishes the last reading. If the API cannot be reached the last reading
+is kept; until the first one nothing is published.
 
-Every WEATHER_POLL_S seconds the current weather is read from the OpenWeather "Current
-weather" API for the field place (field/weather/field) and for the displayed place
-(field/weather), whatever the mode: the dashboard shows the latter and central serves it
-(GET /weather) to the dashboard and to the bot. It is raining when
-the condition is thunderstorm (2xx), drizzle (3xx) or rain (5xx), or rain volume is reported.
-
-The field place is always WEATHER_LAT/WEATHER_LON and never changes. The displayed place
-starts there; a city sent on field/weather/location is resolved with the OpenWeather
-Geocoding API and used for the display from then on (the topic is retained, so it survives
-restarts). If the city is unknown the displayed place is kept and the last reading is
-republished with an "error" message. The city never affects sensors or rain/state.
-
-rain/state follows the field place and is published only in "auto". In "dry"/"rain" the dashboard owns it: polling
-goes on but rain/state is left alone. Switching back to "auto" republishes the last known
-weather. If the API cannot be reached the last reading is kept; until the first one
-nothing is published.
+Any city, REST (service token), for the dashboard where each user picks the city shown:
+- GET /weather?city=Paris   the same fields for that city (geocoded first); 404 if unknown
+- GET /weather              the field's last reading
+Readings are kept WEATHER_POLL_S seconds per place, so many users on one city cost one call.
 """
 import json
+import logging
 import os
-import signal
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from typing import Optional
 
 import paho.mqtt.client as mqtt
+import uvicorn
+from fastapi import Depends, FastAPI, HTTPException, Query
+
+from common.auth import require_service
+from common.tokens import secret
 
 MQTT_HOST = os.environ.get("MQTT_HOST", "localhost")
 MQTT_PORT = int(os.environ.get("MQTT_PORT", 1883))
+PORT = int(os.environ.get("PORT", 5510))
 ZONES = ["zone1", "zone2", "zone3"]
 MODE_TOPIC = "field/rain/mode"
-WEATHER_TOPIC = "field/weather"
-LOCATION_TOPIC = "field/weather/location"
 FIELD_TOPIC = "field/weather/field"
 
 API_KEY = os.environ.get("OPENWEATHER_API_KEY", "").strip()
 LAT = os.environ.get("WEATHER_LAT", "").strip()
 LON = os.environ.get("WEATHER_LON", "").strip()
 POLL_S = int(os.environ.get("WEATHER_POLL_S", 600))
-API_URL = "https://api.openweathermap.org/data/2.5/weather"
-GEO_URL = "https://api.openweathermap.org/geo/1.0/direct"
+OPENWEATHER_URL = os.environ.get("OPENWEATHER_URL", "https://api.openweathermap.org").rstrip("/")
+API_URL = f"{OPENWEATHER_URL}/data/2.5/weather"
+GEO_URL = f"{OPENWEATHER_URL}/geo/1.0/direct"
 MAX_CITY_LEN = 100
 HTTP_TIMEOUT_S = 10
 
 TICK_S = 5
 
+log = logging.getLogger("weather_adapter")
+
 
 def _get_json(url, params, what):
-    """GET a JSON document; None on any failure. The URL (so the key) is never printed."""
+    """GET a JSON document; None on any failure. The URL (so the key) is never logged."""
     try:
         with urllib.request.urlopen(f"{url}?{urllib.parse.urlencode(params)}", timeout=HTTP_TIMEOUT_S) as resp:
             return json.load(resp)
     except (urllib.error.URLError, OSError, ValueError) as exc:
-        print(f"{what}: request failed ({type(exc).__name__}: {getattr(exc, 'reason', exc)})")
+        log.warning("%s: request failed (%s: %s)", what, type(exc).__name__, getattr(exc, "reason", exc))
         return None
-
-
-def geocode(city):
-    """Return (lat, lon, name) for a city name, or None if it is unknown or the call failed."""
-    data = _get_json(GEO_URL, {"q": city, "limit": 1, "appid": API_KEY}, "geocoding")
-    if not data or not isinstance(data, list) or not isinstance(data[0], dict):
-        return None
-    place = data[0]
-    if "lat" not in place or "lon" not in place:
-        return None
-    name = ", ".join(x for x in (place.get("name"), place.get("country")) if x)
-    return place["lat"], place["lon"], name or city
 
 
 def fetch_weather(lat, lon, label="weather"):
@@ -102,34 +90,28 @@ def fetch_weather(lat, lon, label="weather"):
         "location": data.get("name") or None,
         "lat": lat,
         "lon": lon,
-        "error": None,
         "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
-    print(f"{label}: {weather['description'] or 'n/a'}, {weather['temperature']}C -> "
-          f"{'rain' if raining else 'dry'}")
+    log.info("%s: %s, %sC -> %s", label, weather["description"] or "n/a", weather["temperature"],
+             "rain" if raining else "dry")
     return weather
 
 
-class Rain:
+class Field:
+    """The field's place: polls OpenWeather and publishes the field weather and the rain."""
+
     def __init__(self):
-        self.lat, self.lon = float(LAT), float(LON)  # displayed place; changed by field/weather/location
-        self.pending_city = None           # city asked for, resolved by step() (never in the MQTT thread)
-        self.next_poll = 0.0               # monotonic time of the next displayed-place reading: now
-        self.next_field_poll = 0.0         # same, for the fixed field place
-        self.field_weather = None          # last field-place reading; drives sensors and rain/state
-        self.wake = threading.Event()      # cuts the wait short when a city arrives
-        self.weather = None                # last displayed-place reading; None until the first one
+        self.lat, self.lon = float(LAT or 0), float(LON or 0)     # checked at startup
+        self.next_poll = 0.0               # monotonic time of the next reading: now
+        self.weather = None                # last reading; drives sensors and rain/state
         # None until the retained mode arrives; step() falls back to "auto".
         self.mode = None
-        # on_message runs on the MQTT thread, step() on the main thread.
+        # on_message runs on the MQTT thread, step() on the poller thread, the API in others.
         self.lock = threading.Lock()
-        self.field_lat, self.field_lon = self.lat, self.lon  # fixed sensor place, from .env
+        self.stop = threading.Event()
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="rain-service")
         self.client.on_connect = self.on_connect
         self.client.on_message = self.on_message
-
-    def publish_weather(self, weather):
-        self.client.publish(WEATHER_TOPIC, json.dumps(weather), qos=1, retain=True)
 
     def publish_state(self, zone, state):
         return self.client.publish(
@@ -140,26 +122,22 @@ class Rain:
         self.client.publish(FIELD_TOPIC, json.dumps(weather), qos=1, retain=True)
 
     def publish_all(self):
-        if self.field_weather is None:     # no reading yet: nothing to say
+        if self.weather is None:           # no reading yet: nothing to say
             return
-        state = "on" if self.field_weather["raining"] else "off"
+        state = "on" if self.weather["raining"] else "off"
         for zone in ZONES:
             self.publish_state(zone, state)
 
     def on_connect(self, client, userdata, flags, reason_code, properties):
-        client.subscribe([(MODE_TOPIC, 1), (LOCATION_TOPIC, 1)])
+        client.subscribe(MODE_TOPIC, qos=1)
         with self.lock:
             if self.weather:
-                self.publish_weather(self.weather)
-            if self.field_weather:
-                self.publish_field(self.field_weather)
+                self.publish_field(self.weather)
             # Republish only if already in auto; otherwise on_message / step() decides.
             if self.mode == "auto":
                 self.publish_all()
 
     def on_message(self, client, userdata, msg):
-        if msg.topic == LOCATION_TOPIC:
-            return self.on_location(msg)
         try:
             mode = json.loads(msg.payload).get("mode")
         except (ValueError, AttributeError):
@@ -168,86 +146,38 @@ class Rain:
             return
         with self.lock:
             previous, self.mode = self.mode, mode
-            print(f"mode: {previous} -> {mode}")
+            log.info("mode: %s -> %s", previous, mode)
             if mode == "auto":
                 self.publish_all()  # realign with the real weather
 
-    def on_location(self, msg):
-        try:
-            city = json.loads(msg.payload).get("city")
-        except (ValueError, AttributeError):
-            return
-        if not isinstance(city, str) or not city.strip():
-            return
-        with self.lock:
-            self.pending_city = city.strip()[:MAX_CITY_LEN]
-        self.wake.set()
-
-    def change_city(self, city):
-        """Resolve a city; on success switch place and read now, otherwise report the error."""
-        found = geocode(city)
-        with self.lock:
-            if found:
-                self.lat, self.lon, name = found
-                self.next_poll = 0.0
-                print(f"location: {name} ({self.lat}, {self.lon})")
-            else:
-                print(f"location: {city!r} not found, keeping ({self.lat}, {self.lon})")
-                if self.weather:
-                    self.weather = {**self.weather, "error": f"City not found: {city}"}
-                    self.publish_weather(self.weather)
-
     def step(self):
-        # HTTP calls happen outside the lock so the MQTT thread is never blocked.
-        with self.lock:
-            city, self.pending_city = self.pending_city, None
-        if city:
-            self.change_city(city)
-
+        # The HTTP call happens outside the lock so the MQTT thread is never blocked.
         now = time.monotonic()
-        field = None
-        if now >= self.next_field_poll:
-            field = fetch_weather(self.field_lat, self.field_lon, "field")
-            self.next_field_poll = now + (POLL_S if field else min(POLL_S, 30))
-
-        shown = None
+        weather = None
         if now >= self.next_poll:
-            with self.lock:
-                lat, lon = self.lat, self.lon
-            if (lat, lon) == (self.field_lat, self.field_lon):
-                shown = field or self.field_weather  # same place: no second API call
-            else:
-                shown = fetch_weather(lat, lon, "display")
-            self.next_poll = now + (POLL_S if shown else min(POLL_S, 30))
+            weather = fetch_weather(self.lat, self.lon, "field")
+            self.next_poll = now + (POLL_S if weather else min(POLL_S, 30))
 
         with self.lock:
             if self.mode is None:  # no retained mode received: default to auto
                 self.mode = "auto"
                 self.publish_all()
-
-            if field is not None:
-                changed = self.field_weather is None or field["raining"] != self.field_weather["raining"]
-                self.field_weather = field
-                self.publish_field(field)
+            if weather is not None:
+                changed = self.weather is None or weather["raining"] != self.weather["raining"]
+                self.weather = weather
+                self.publish_field(weather)
                 if changed:
-                    print(f"rain {'ON' if field['raining'] else 'OFF'} (mode={self.mode})")
+                    log.info("rain %s (mode=%s)", "ON" if weather["raining"] else "OFF", self.mode)
                     if self.mode == "auto":  # manual modes: polling goes on, nothing is published
                         self.publish_all()
 
-            if shown is not None:
-                self.weather = shown
-                self.publish_weather(shown)
-
-    def run(self, stop):
+    def run(self):
         # Async connect: the service starts even if the broker is not up yet.
         self.client.connect_async(MQTT_HOST, MQTT_PORT)
         self.client.loop_start()
-        print(f"rain started: {ZONES}, OpenWeather at ({LAT}, {LON}) every {POLL_S}s")
-        while not stop.is_set():
-            self.wake.wait(TICK_S)
-            self.wake.clear()
-            if not stop.is_set():
-                self.step()
+        log.info("started: %s, OpenWeather at (%s, %s) every %ss", ZONES, LAT, LON, POLL_S)
+        while not self.stop.wait(TICK_S):
+            self.step()
         with self.lock:
             # On shutdown reset to "off" only if we own the state (auto).
             if self.mode in (None, "auto"):
@@ -257,20 +187,79 @@ class Rain:
         self.client.disconnect()
 
 
-def main():
-    if not (API_KEY and LAT and LON):
-        raise SystemExit("OPENWEATHER_API_KEY, WEATHER_LAT and WEATHER_LON must be set in .env")
-    stop = threading.Event()
-    rain = Rain()
+# ---- any city, on demand
+cache = {}                  # key -> (monotonic time, value): geocoded cities and readings
+cache_lock = threading.Lock()
 
-    def shutdown(*_):
-        stop.set()
-        rain.wake.set()
 
-    signal.signal(signal.SIGTERM, shutdown)
-    signal.signal(signal.SIGINT, shutdown)
-    rain.run(stop)
+def cached(key, compute):
+    """compute() once per POLL_S for the same key (a failure, None, is not kept)."""
+    with cache_lock:
+        at, value = cache.get(key, (None, None))
+    if at is not None and time.monotonic() - at < POLL_S:
+        return value
+    value = compute()
+    if value is not None:
+        with cache_lock:
+            cache[key] = (time.monotonic(), value)
+    return value
+
+
+def geocode(city):
+    """(lat, lon, name) of a city; 404 if it is unknown, 502 if OpenWeather cannot be reached."""
+    places = cached(("city", city.lower()), lambda: _get_json(GEO_URL, {"q": city, "limit": 1, "appid": API_KEY},
+                                                              "geocoding"))
+    if places is None:
+        raise HTTPException(502, "OpenWeather cannot be reached")
+    if not places or "lat" not in places[0] or "lon" not in places[0]:
+        raise HTTPException(404, f"City not found: {city}")
+    return places[0]["lat"], places[0]["lon"], places[0].get("name") or city
+
+
+field = Field()
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    poller = threading.Thread(target=field.run, name="field-poller")
+    poller.start()
+    yield
+    field.stop.set()
+    poller.join(10)
+
+
+app = FastAPI(title="Weather adapter",
+              description="Current weather from OpenWeather, for the field's place or any city. Every route "
+                          "except /health needs a service token (`python -m common.tokens <name>`).",
+              lifespan=lifespan)
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/weather", dependencies=[Depends(require_service)])
+def get_weather(city: Optional[str] = Query(None, min_length=1, max_length=MAX_CITY_LEN,
+                                            description="A city, optionally with the country: Paris or Paris,FR. "
+                                                        "Default: the field's place")):
+    """Current weather: {raining, description, temperature (degC), humidity (% RH), wind_speed (m/s),
+    location, lat, lon, updated_at}. 404 if the city is unknown, 503 before the field's first reading."""
+    if not city:
+        with field.lock:
+            if field.weather is None:
+                raise HTTPException(503, "no reading of the field yet")
+            return field.weather
+    lat, lon, name = geocode(city.strip())
+    weather = cached(("weather", lat, lon), lambda: fetch_weather(lat, lon, f"city {name}"))
+    if weather is None:
+        raise HTTPException(502, "OpenWeather cannot be reached")
+    return {**weather, "location": name}       # the name found, rather than the nearest station's
 
 
 if __name__ == "__main__":
-    main()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    if not (API_KEY and LAT and LON):
+        raise SystemExit("OPENWEATHER_API_KEY, WEATHER_LAT and WEATHER_LON must be set in .env")
+    secret()    # fail at startup, not at the first request, if JWT_SECRET is missing
+    uvicorn.run(app, host="0.0.0.0", port=PORT)

@@ -1,6 +1,10 @@
-﻿import dash_mantine_components as dmc
+﻿from datetime import datetime
+
+import dash_mantine_components as dmc
 from dash import html
 from dash_iconify import DashIconify
+
+from common import localtime
 
 from core import RADIUS
 
@@ -36,7 +40,8 @@ def _clear_button():
 
 def _user_menu():
     # ActionIcon has no href; the popover is a Paper like the status one, and the
-    # /logout link is handled by app.py.
+    # /logout link is handled by app.py. user-info is redrawn every second, the rest is not
+    # (a Telegram code stays on screen).
     return dmc.Box(pos="relative", children=[
         dmc.ActionIcon(
             dmc.Text("?", fw=700, size="md"),
@@ -46,8 +51,42 @@ def _user_menu():
             id="user-details", withBorder=True, shadow="md", radius=RADIUS, p="sm",
             display="none", pos="absolute", right=0, top="calc(100% + 10px)", w="280px",
             style={"zIndex": 1000},
-            children=dmc.Text("loading…", size="sm", c="dimmed"),
+            children=dmc.Stack(gap="xs", children=[
+                html.Div(id="user-info", children=dmc.Text("loading…", size="sm", c="dimmed")),
+                _telegram_section(),
+                dmc.Divider(my="xs"),
+                html.A(href="/logout", style={"textDecoration": "none"},
+                       children=dmc.Button(
+                           "Sign out", fullWidth=True, variant="light", color="red",
+                           leftSection=DashIconify(icon="tabler:logout", width=16),
+                       )),
+            ]),
         ),
+    ])
+
+
+def _telegram_section():
+    """Link Telegram (shows a code for the bot) or Unlink: render_user shows the one that applies."""
+    icon = DashIconify(icon="tabler:brand-telegram", width=16)
+    return dmc.Stack(gap="xs", children=[
+        dmc.Button("Link Telegram", id="telegram-link", display="none", fullWidth=True, variant="light",
+                   color="blue", leftSection=icon),
+        dmc.Button("Unlink Telegram", id="telegram-unlink", display="none", fullWidth=True, variant="subtle",
+                   color="gray", leftSection=icon),
+        dmc.Box(id="telegram-code"),
+    ])
+
+
+def telegram_code(code, expires_at, bot):
+    """How to use a link code: open the bot with it (if its username is known) or send it."""
+    until = datetime.fromisoformat(expires_at).astimezone(localtime.TIMEZONE)
+    open_bot = html.A(href=f"https://t.me/{bot}?start={code}", target="_blank", style={"textDecoration": "none"},
+                      children=dmc.Button("Open the bot", fullWidth=True, size="xs", radius=RADIUS))
+    return dmc.Stack(gap=6, children=[
+        open_bot if bot else None,
+        dmc.Text(["or send ", dmc.Code(f"/start {code}"), f" to {'@' + bot if bot else 'the bot'}"], size="xs"),
+        dmc.Text(f"Valid until {until:%H:%M}. Then this chat receives the field's notifications.",
+                 size="xs", c="dimmed"),
     ])
 
 
@@ -66,12 +105,8 @@ def user_panel(claims):
         dmc.Divider(my="xs"),
         _info_row("Role", claims.get("role", "-")),
         _info_row("Expires", claims.get("expires_in", "-")),
+        _info_row("Telegram", "linked" if claims.get("telegram_linked") else "not linked"),
         dmc.Divider(my="xs"),
-        html.A(href="/logout", style={"textDecoration": "none"},
-               children=dmc.Button(
-                   "Sign out", fullWidth=True, variant="light", color="red",
-                   leftSection=DashIconify(icon="tabler:logout", width=16),
-               )),
     ]
     return dmc.Stack(gap="xs", children=rows)
 
