@@ -1,15 +1,18 @@
-"""Field insight (process-centric): records the field over time and gives it back.
+"""Field insight (process-centric): records the field over time and gives it back, and
+tells the weather of any place.
 
 Every SAMPLE_S seconds it reads what the central node reports on every zone (through the
 field adapter) and stores one sample per zone in the history service. The user interfaces
 (dashboard, and through it the MCP assistant) then ask for the samples of one zone:
 
   GET /history   every sample of a period, as recorded (by default the last 6 hours)
+  GET /weather   the current weather of a city, or of the field's place (weather adapter):
+                 each user picks the city the dashboard shows them
 
 Any signed-in user may ask (checked with identity). Times are Europe/Rome: the query takes
 'YYYY-MM-DDTHH:MM', the answers give 'YYYY-MM-DDTHH:MM:SS'.
 
-Env: IDENTITY_URL, HISTORY_URL, FIELD_ADAPTER_URL, ZONES, SAMPLE_S, PORT, JWT_SECRET.
+Env: IDENTITY_URL, HISTORY_URL, FIELD_ADAPTER_URL, WEATHER_ADAPTER_URL, ZONES, SAMPLE_S, PORT, JWT_SECRET.
 API docs: http://localhost:5800/docs
 """
 import asyncio
@@ -32,6 +35,7 @@ PORT = int(os.environ.get("PORT", 5800))
 IDENTITY_URL = os.environ.get("IDENTITY_URL", "http://localhost:5200").rstrip("/")
 HISTORY_URL = os.environ.get("HISTORY_URL", "http://localhost:5700").rstrip("/")
 FIELD_ADAPTER_URL = os.environ.get("FIELD_ADAPTER_URL", "http://localhost:5500").rstrip("/")
+WEATHER_ADAPTER_URL = os.environ.get("WEATHER_ADAPTER_URL", "http://localhost:5510").rstrip("/")
 ZONES = os.environ.get("ZONES", "zone1,zone2,zone3").split(",")
 SAMPLE_S = int(os.environ.get("SAMPLE_S", 10))     # one sample per zone every SAMPLE_S seconds
 DEFAULT_PERIOD = timedelta(hours=6)                # without a start, the period is this long
@@ -132,8 +136,8 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="Field insight",
-              description="History of the field: every sample of a zone over a period. "
-                          "Needs a user token (any role). Times are Europe/Rome.",
+              description="History of the field: every sample of a zone over a period; and the weather of "
+                          "any city. Needs a user token (any role). Times are Europe/Rome.",
               lifespan=lifespan)
 
 
@@ -159,6 +163,17 @@ async def history(zone: Zone,
                for s in await _call("GET", f"{HISTORY_URL}/samples", params=params)]
     return {"zone": zone, "from": start.strftime(OUT_FMT), "to": end.strftime(OUT_FMT), "sample_s": SAMPLE_S,
             "samples": samples}
+
+
+@app.get("/weather", dependencies=[Depends(signed_in)])
+async def weather(city: Optional[str] = Query(None, min_length=1, max_length=100,
+                                              description="A city, optionally with the country: Paris or Paris,FR. "
+                                                          "Default: the field's place")):
+    """The current weather (OpenWeather) of a city, or of the field's own place: {raining,
+    description, temperature (degC), humidity (% RH), wind_speed (m/s), location, lat, lon,
+    updated_at}; 404 if the city is unknown. The field's sensors and rain follow its own place
+    whatever city a user looks at."""
+    return await _call("GET", f"{WEATHER_ADAPTER_URL}/weather", params={"city": city} if city else None)
 
 
 if __name__ == "__main__":

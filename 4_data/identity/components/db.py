@@ -28,6 +28,8 @@ def init_db():
     conn = connect()
     conn.execute("PRAGMA journal_mode = WAL")
     conn.executescript(SCHEMA.read_text(encoding="utf-8"))
+    if "telegram_chat_id" not in {column["name"] for column in conn.execute("PRAGMA table_info(users)")}:
+        conn.execute("ALTER TABLE users ADD COLUMN telegram_chat_id INTEGER")    # a database older than it
     if ADMIN_EMAIL:
         conn.execute("INSERT OR IGNORE INTO users (email, role) VALUES (?, 'admin')", (ADMIN_EMAIL,))
         log.info("admin seeded: %s", ADMIN_EMAIL)
@@ -36,7 +38,10 @@ def init_db():
 
 
 def get_db():
-    """FastAPI dependency: one connection per request, committed on success."""
+    """FastAPI dependency: one connection per request, committed on success. Use it as
+    Depends(get_db, scope="function"): the commit then happens when the route returns, before
+    the response is sent. By default FastAPI runs the code after `yield` once the response is
+    out, so a call made right after this one could still read the old data."""
     conn = connect()
     try:
         yield conn
@@ -55,7 +60,8 @@ def log_event(db, event, user_id=None, email=None, detail=None):
 
 def user_out(row):
     return {"id": row["id"], "email": row["email"], "display_name": row["display_name"], "role": row["role"],
-            "active": bool(row["active"]), "created_at": row["created_at"], "last_login_at": row["last_login_at"]}
+            "active": bool(row["active"]), "created_at": row["created_at"], "last_login_at": row["last_login_at"],
+            "telegram_linked": row["telegram_chat_id"] is not None}
 
 
 def active_admins_except(db, user_id):

@@ -55,15 +55,27 @@ services:
       - "5021:5001"
       - "5022:5002"
 
-  # ---- Weather adapter: real weather from OpenWeather, publishes rain state for all zones ----
+  # ---- Weather adapter: real weather from OpenWeather. Publishes the field's weather and rain
+  # state for all zones, and serves the weather of any city. API: http://localhost:5510/docs ----
   weather_adapter:
-    build: ./5_adapters/weather_adapter
+    build:
+      context: .
+      dockerfile: 5_adapters/weather_adapter/Dockerfile
     environment:
       MQTT_HOST: broker
       OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:?set OPENWEATHER_API_KEY in .env}
       WEATHER_LAT: ${WEATHER_LAT:?set WEATHER_LAT in .env}
       WEATHER_LON: ${WEATHER_LON:?set WEATHER_LON in .env}
       WEATHER_POLL_S: ${WEATHER_POLL_S:-600}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+    ports:
+      - "5510:5510"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5510/health', timeout=2)"]
+      interval: 10s
+      start_period: 10s
+      timeout: 3s
+      retries: 3
     depends_on:
       broker:
         condition: service_healthy
@@ -84,7 +96,9 @@ services:
       IDENTITY_PUBLIC_URL: ${IDENTITY_PUBLIC_URL:-http://localhost:5200}  # as seen by the browser
       DEV_LOGIN: ${DEV_LOGIN:-0}
       IRRIGATION_CONTROL_URL: http://irrigation_control:5600   # schedule modal + MCP schedule tools
-      FIELD_INSIGHT_URL: http://field_insight:5800             # history modal + MCP history tools
+      FIELD_INSIGHT_URL: http://field_insight:5800             # history modal, weather + their MCP tools
+      NOTIFICATION_URL: http://notification:5900               # told of every schedule change
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}         # for the "Open the bot" link
     ports:
       - "8050:8050"
     depends_on:
@@ -97,6 +111,8 @@ services:
       irrigation_control:
         condition: service_started
       field_insight:
+        condition: service_started
+      notification:
         condition: service_started
     restart: unless-stopped
 
@@ -287,6 +303,7 @@ services:
       IDENTITY_URL: http://identity:5200
       HISTORY_URL: http://history:5700
       FIELD_ADAPTER_URL: http://field_adapter:5500
+      WEATHER_ADAPTER_URL: http://weather_adapter:5510
       ZONES: "zone1,zone2,zone3"
       SAMPLE_S: "10"
     ports:
@@ -303,6 +320,93 @@ services:
       history:
         condition: service_healthy
       field_adapter:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Alert rules (business logic): which changes are notified, and their text. API: http://localhost:5410/docs
+  alert_rules:
+    build:
+      context: .
+      dockerfile: 3_business_logic/alert_rules/Dockerfile
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      ZONES: "zone1,zone2,zone3"
+    ports:
+      - "5410:5410"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5410/health', timeout=2)"]
+      interval: 10s
+      start_period: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+
+  # Telegram adapter: the only service that talks to the Telegram Bot API (send, read updates).
+  # Without TELEGRAM_BOT_TOKEN it answers 503 and nothing reaches Telegram. API: http://localhost:5520/docs
+  telegram_adapter:
+    build:
+      context: .
+      dockerfile: 5_adapters/telegram_adapter/Dockerfile
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    ports:
+      - "5520:5520"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5520/health', timeout=2)"]
+      interval: 10s
+      start_period: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+
+  # Notification (process-centric): sends schedule changes (told by the dashboard) and rain changes
+  # (watched every WATCH_S seconds) to every linked Telegram chat. API: http://localhost:5900/docs
+  notification:
+    build:
+      context: .
+      dockerfile: 2_process_centric/notification/Dockerfile
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      IDENTITY_URL: http://identity:5200
+      ALERT_RULES_URL: http://alert_rules:5410
+      TELEGRAM_ADAPTER_URL: http://telegram_adapter:5520
+      FIELD_ADAPTER_URL: http://field_adapter:5500
+      WATCH_S: "10"
+    ports:
+      - "5900:5900"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5900/health', timeout=2)"]
+      interval: 10s
+      start_period: 10s
+      timeout: 3s
+      retries: 3
+    depends_on:
+      identity:
+        condition: service_healthy
+      alert_rules:
+        condition: service_healthy
+      telegram_adapter:
+        condition: service_healthy
+      field_adapter:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Telegram assistant (user interface): the bot. For now it links chats to accounts
+  # (/start <code> from the dashboard, /stop); the LLM assistant comes later.
+  telegram_assistant:
+    build:
+      context: .
+      dockerfile: 1_ui/telegram_assistant/Dockerfile
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      TELEGRAM_ADAPTER_URL: http://telegram_adapter:5520
+      IDENTITY_URL: http://identity:5200
+      DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:8050}
+    depends_on:
+      identity:
+        condition: service_healthy
+      telegram_adapter:
         condition: service_healthy
     restart: unless-stopped
 

@@ -54,7 +54,7 @@ def _denied(db, reason, error, user_id=None, email=None):
 
 
 @router.get("/callback")
-async def callback(request: Request, db=Depends(get_db)):
+async def callback(request: Request, db=Depends(get_db, scope="function")):
     if not config.GOOGLE_CLIENT_ID:
         raise HTTPException(503, "Google login is not configured")
     try:
@@ -82,7 +82,7 @@ class DevLogin(BaseModel):
 
 
 @router.post("/dev-login")
-def dev_login(body: DevLogin, db=Depends(get_db)):
+def dev_login(body: DevLogin, db=Depends(get_db, scope="function")):
     """Testing only (DEV_LOGIN=1): log in as an allowlisted email without Google."""
     if not config.DEV_LOGIN:
         raise HTTPException(404, "not found")
@@ -96,7 +96,7 @@ def dev_login(body: DevLogin, db=Depends(get_db)):
 
 
 @router.post("/logout")
-def logout(ctx=Depends(current_user), db=Depends(get_db)):
+def logout(ctx=Depends(current_user), db=Depends(get_db, scope="function")):
     expires = dt.datetime.fromtimestamp(ctx["exp"], dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     db.execute("INSERT OR IGNORE INTO revoked_tokens (jti, expires_at) VALUES (?, ?)", (ctx["jti"], expires))
     db.execute("DELETE FROM revoked_tokens WHERE expires_at < ?", (now_iso(),))
@@ -110,7 +110,7 @@ class VerifyBody(BaseModel):
 
 
 @router.post("/token/verify")
-def verify(body: VerifyBody, _=Depends(require_service), db=Depends(get_db)):
+def verify(body: VerifyBody, _=Depends(require_service), db=Depends(get_db, scope="function")):
     try:
         claims = decode_token(body.token)
     except Exception:

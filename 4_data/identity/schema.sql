@@ -24,7 +24,15 @@ CREATE TABLE IF NOT EXISTS users (
     role               TEXT NOT NULL DEFAULT 'viewer' REFERENCES roles(name),
     active             INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
     created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-    last_login_at      TEXT
+    last_login_at      TEXT,
+    telegram_chat_id   INTEGER               -- Telegram chat that receives the notifications, NULL if not linked
+);                                           -- (added by init_db to a database created before it)
+
+-- One-time codes to link a Telegram chat: the user sends "/start <code>" to the bot.
+CREATE TABLE IF NOT EXISTS telegram_codes (
+    code        TEXT PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at  TEXT NOT NULL
 );
 
 -- Optional: lets you revoke a token before it expires (check jti on each request).
@@ -40,6 +48,7 @@ CREATE TABLE IF NOT EXISTS auth_events (
     user_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,
     email       TEXT,                        -- kept even if the login was denied
     event       TEXT NOT NULL,               -- login_ok | login_denied | user_created | role_changed | user_deleted
+                                             -- | telegram_linked | telegram_unlinked
     detail      TEXT
 );
 

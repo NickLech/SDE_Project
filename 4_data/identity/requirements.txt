@@ -1,4 +1,4 @@
-fastapi>=0.115,<1
+fastapi>=0.121,<1     # Depends(scope=...)
 uvicorn>=0.30,<1
 authlib>=1.3,<2
 httpx>=0.27,<1

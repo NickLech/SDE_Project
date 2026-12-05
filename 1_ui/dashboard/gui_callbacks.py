@@ -12,7 +12,7 @@ import core
 import mcp_tools
 from common import localtime
 from common.tokens import RANK
-from components.header import status_rows, user_panel
+from components.header import status_rows, telegram_code, user_panel
 from components.login import ERRORS
 from components.schedule_panel import day_marks, day_props, day_timeline, day_title, day_windows
 from components.toolbar import RAIN_MODE_COLORS, weather_badge
@@ -44,13 +44,10 @@ def _can_edit():
     Output({"type": "zone-title", "zone": ALL}, "children"),
     Output("conn", "color"),
     Output("status-details", "children"),
-    Output("weather-badge", "children"),
-    Output("weather-city", "placeholder"),
     Input("tick", "n_intervals"),
 )
 def refresh(_n_intervals):
-    """Refresh the zone cards, the connection status and the weather (with its city as the city
-    search's placeholder) from the latest data."""
+    """Refresh the zone cards and the connection status from the latest data."""
     status = mcp_tools.get_field_status()
     zone_ids = [output["id"]["zone"] for output in ctx.outputs_list[0]]
     info = partial(_zone_info, status["zones"])
@@ -61,8 +58,7 @@ def refresh(_n_intervals):
     checks = health_checks(zone_ids, info, status["central_reachable"], core.connected.is_set())
     color = "red" if any(not ok for _, ok, _ in checks) else "green"
     last_update = status["updated_at"][11:] if status["updated_at"] else "--:--:--"
-    city = (status["weather"] or {}).get("location") or "City"
-    return (*per_zone, color, status_rows(checks, last_update), weather_badge(status["weather"]), city)
+    return (*per_zone, color, status_rows(checks, last_update))
 
 
 def _zone_row(zone, info, place):
@@ -75,7 +71,25 @@ def _zone_row(zone, info, place):
     )
 
 
+# ---- weather: each browser shows the city its user chose (kept in its local storage) -------
+
 @callback(
+    Output("weather-badge", "children"),
+    Output("weather-city", "placeholder"),
+    Input("weather-tick", "n_intervals"),
+    Input("weather-choice", "data"),
+)
+def show_weather(_n_intervals, city):
+    """The weather of the chosen city (none: the field's place), its name as the search's placeholder."""
+    try:
+        weather = mcp_tools.get_weather(city)
+    except core.ServiceError:
+        return weather_badge(None), city or "City"
+    return weather_badge(weather), weather["location"] or city or "City"
+
+
+@callback(
+    Output("weather-choice", "data"),
     Output("weather-city", "value"),
     Output("weather-city", "error"),
     Input("weather-city-btn", "n_clicks"),
@@ -84,12 +98,16 @@ def _zone_row(zone, info, place):
     prevent_initial_call=True,
 )
 def change_city(_n_clicks, _n_submit, city):
-    """Show the weather of the city typed in the toolbar. The box is emptied, so that its
-    placeholder shows the new city once found."""
-    if not (city or "").strip():
-        return no_update, "Enter a city"
-    mcp_tools.set_weather_city(city.strip())
-    return "", False
+    """Choose the city typed in the toolbar, if OpenWeather knows it; empty: back to the field's
+    place. The box is emptied, so that its placeholder shows the city chosen."""
+    city = (city or "").strip()
+    if not city:
+        return None, "", False
+    try:
+        mcp_tools.get_weather(city)
+    except core.ServiceError as exc:
+        return no_update, no_update, str(exc)
+    return city, "", False
 
 
 @callback(
@@ -196,17 +214,41 @@ def toggle_popover(_conn, _scrim, _btn, _user_scrim, status_display, user_displa
 
 
 @callback(
-    Output("user-details", "children"),
+    Output("user-info", "children"),
     Output("user-menu-btn", "children"),
+    Output("telegram-link", "display"),
+    Output("telegram-unlink", "display"),
+    Output("telegram-code", "display"),
     Input("tick", "n_intervals"),
 )
 def render_user(_n_intervals):
-    """Populate the account panel and the trigger letter with the current user."""
+    """Populate the account panel and the trigger letter with the current user, and show the
+    Telegram button that applies (a code shown is hidden once the chat is linked)."""
     user = mcp_tools.get_current_user()
     minutes = max(0, int((datetime.fromisoformat(user["session_expires_at"]) - localtime.now()).total_seconds()) // 60)
     h, m = divmod(minutes, 60)
     initial = dmc.Text((user["display_name"] or user["email"])[:1].upper(), fw=700, size="md")
-    return user_panel({**user, "expires_in": f"{h}h {m}m" if h else f"{m}m"}), initial
+    linked = user["telegram_linked"]
+    return (user_panel({**user, "expires_in": f"{h}h {m}m" if h else f"{m}m"}), initial,
+            "none" if linked else "block", "block" if linked else "none", "none" if linked else "block")
+
+
+@callback(
+    Output("telegram-code", "children"),
+    Input("telegram-link", "n_clicks"),
+    Input("telegram-unlink", "n_clicks"),
+    prevent_initial_call=True,
+)
+def link_telegram(_link, _unlink):
+    """Link: show a one-time code to send to the bot. Unlink: the chat gets no more notifications."""
+    try:
+        if ctx.triggered_id == "telegram-unlink":
+            mcp_tools.unlink_telegram()
+            return None
+        link = mcp_tools.create_telegram_code()
+    except core.ServiceError as exc:
+        return dmc.Text(str(exc), size="xs", c="red")
+    return telegram_code(link["code"], link["expires_at"], core.TELEGRAM_BOT_USERNAME)
 
 
 # ---- irrigation schedule modal ------------------------------------------------------------

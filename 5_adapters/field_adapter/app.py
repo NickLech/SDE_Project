@@ -5,7 +5,8 @@ MQTT broker or the central node. It sets the irrigation mode of each zone, publi
 
 where the central node reads it. The adapter subscribes to the same topic, so after a
 restart it still knows the mode of every zone. It also relays what central reports on every
-zone (GET /zones). The field is assumed ideal (broker and central always up).
+zone (GET /zones), with the rain mode set from the dashboard (field/rain/mode). The field is
+assumed ideal (broker and central always up).
 
 Env: MQTT_HOST, MQTT_PORT, CENTRAL_URL, ZONES, PORT, JWT_SECRET. API docs: http://localhost:5500/docs
 """
@@ -27,14 +28,19 @@ CENTRAL_URL = os.environ.get("CENTRAL_URL", "http://localhost:5100").rstrip("/")
 ZONES = os.environ.get("ZONES", "zone1,zone2,zone3").split(",")
 PORT = int(os.environ.get("PORT", 5500))
 TOPIC = "field/{zone}/irrigation/mode"
+RAIN_MODE_TOPIC = "field/rain/mode"     # {"mode": "auto"|"dry"|"rain"}, set by the dashboard
 
 Zone = Literal[tuple(ZONES)]            # an unknown zone is refused with 422
 
 modes = {zone: {"mode": "auto", "until": None} for zone in ZONES}   # current mode of each zone
+rain = {"mode": "auto"}                                             # current rain mode
 
 
 def on_message(client, userdata, msg):
-    modes[msg.topic.split("/")[1]] = json.loads(msg.payload)
+    if msg.topic == RAIN_MODE_TOPIC:
+        rain["mode"] = json.loads(msg.payload).get("mode", "auto")
+    else:
+        modes[msg.topic.split("/")[1]] = json.loads(msg.payload)
 
 
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="field-adapter")
@@ -70,13 +76,14 @@ def get_modes() -> dict[str, Mode]:
 
 @app.get("/zones", dependencies=[Depends(require_service)])
 def get_zones():
-    """What the central node reports now, as it is: {"weather", "field_weather", "zones": {<zone>: <view>}},
+    """What the central node reports now, with the rain mode: {"field_weather", "rain_mode", "zones": {<zone>: <view>}},
+    field_weather = OpenWeather at the field's place, rain_mode = auto (rain follows OpenWeather), dry or rain (forced),
     view = {"soil": {"median"}, "sensors": {<sensor_id>: {"state", "value", "suspect"}},
     "air": {"temperature", "humidity"}, "vpd": {"kpa", "band"}, "sprinkler": {"state"}, "rain",
     "schedule": {"mode", "until"}, "decision": {"action", "reason", "soil_threshold"}}.
     A zone is missing until central has its first readings."""
     with urllib.request.urlopen(f"{CENTRAL_URL}/zones", timeout=3) as response:
-        return json.load(response)
+        return {**json.load(response), "rain_mode": rain["mode"]}
 
 
 @app.put("/zones/{zone}/mode", dependencies=[Depends(require_service)])
@@ -90,6 +97,6 @@ def set_mode(zone: Zone, body: Mode = Body(openapi_examples=EXAMPLES)):
 
 if __name__ == "__main__":
     client.connect(MQTT_HOST, MQTT_PORT)
-    client.subscribe(TOPIC.format(zone="+"), qos=1)
+    client.subscribe([(TOPIC.format(zone="+"), 1), (RAIN_MODE_TOPIC, 1)])
     client.loop_start()
     uvicorn.run(app, host="0.0.0.0", port=PORT)

@@ -78,7 +78,9 @@ def dashboard(can_edit):
         html.Div(id="scrim", className="scrim", style={"display": "none"}),
         html.Div(id="user-scrim", className="scrim", style={"display": "none"}),
         dcc.Store(id="expanded-zone"),
+        dcc.Store(id="weather-choice", storage_type="local"),   # the city this browser shows (None: the field's)
         dcc.Interval(id="tick", interval=core.REFRESH_MS),
+        dcc.Interval(id="weather-tick", interval=60_000),       # the adapter reads OpenWeather every 10 min
     ]
 
 
