@@ -16,6 +16,7 @@ from components.header import status_rows, telegram_code, user_panel
 from components.login import ERRORS
 from components.schedule_panel import day_marks, day_props, day_timeline, day_title, day_windows
 from components.toolbar import RAIN_MODE_COLORS, weather_badge
+from components.users_panel import users_table
 from components.zone_card import decision_row, modal_title, weather_class, zone_facts, zone_hero, zone_name, zone_title
 from viewmodel import chart_props, chart_series, health_checks, history_charts, sprinkler_state
 
@@ -25,7 +26,7 @@ def _zone_info(zones, zone):
 
 
 def _can_edit():
-    return RANK.get((mcp_tools.caller() or {}).get("role"), 0) >= RANK["operator"]   # the services check it too
+    return mcp_tools.has_role("operator")     # the role identity has now; the services check it too
 
 
 # ---- zones and status -----------------------------------------------------------------
@@ -186,12 +187,14 @@ def rain_override(mode):
     Input("scrim", "n_clicks"),
     Input("user-menu-btn", "n_clicks"),
     Input("user-scrim", "n_clicks"),
+    Input("users-open", "n_clicks"),
     State("status-details", "display"),
     State("user-details", "display"),
     prevent_initial_call=True,
 )
-def toggle_popover(_conn, _scrim, _btn, _user_scrim, status_display, user_display):
-    """Open a popover on its button's click; an outside click closes it. One at a time."""
+def toggle_popover(_conn, _scrim, _btn, _user_scrim, _users, status_display, user_display):
+    """Open a popover on its button's click; an outside click closes it. One at a time. Manage
+    users closes the user menu, which would otherwise stay above the Users modal."""
     status_open = status_display not in (None, "none")
     user_open = user_display not in (None, "none")
 
@@ -204,7 +207,7 @@ def toggle_popover(_conn, _scrim, _btn, _user_scrim, status_display, user_displa
     elif trigger == "user-menu-btn":
         user_open = not user_open
         status_open = False
-    elif trigger == "user-scrim":
+    elif trigger in ("user-scrim", "users-open"):
         user_open = False
 
     return (
@@ -219,18 +222,105 @@ def toggle_popover(_conn, _scrim, _btn, _user_scrim, status_display, user_displa
     Output("telegram-link", "display"),
     Output("telegram-unlink", "display"),
     Output("telegram-code", "display"),
+    Output("users-open", "display"),
+    Output("rain-mode", "disabled"),
+    Output("go-to", "href"),
     Input("tick", "n_intervals"),
 )
 def render_user(_n_intervals):
     """Populate the account panel and the trigger letter with the current user, and show the
-    Telegram button that applies (a code shown is hidden once the chat is linked)."""
-    user = mcp_tools.get_current_user()
+    Telegram button that applies (a code shown is hidden once the chat is linked). The role is
+    read fresh, so a change made by an admin shows within a second: Manage users, rain mode.
+    A user deactivated or removed meanwhile is signed out."""
+    try:
+        user = mcp_tools.get_current_user()
+    except core.ServiceError:
+        return (no_update,) * 7 + ("/logout",)
     minutes = max(0, int((datetime.fromisoformat(user["session_expires_at"]) - localtime.now()).total_seconds()) // 60)
     h, m = divmod(minutes, 60)
     initial = dmc.Text((user["display_name"] or user["email"])[:1].upper(), fw=700, size="md")
-    linked = user["telegram_linked"]
+    linked, rank = user["telegram_linked"], RANK[user["role"]]
     return (user_panel({**user, "expires_in": f"{h}h {m}m" if h else f"{m}m"}), initial,
-            "none" if linked else "block", "block" if linked else "none", "none" if linked else "block")
+            "none" if linked else "block", "block" if linked else "none", "none" if linked else "block",
+            "block" if rank >= RANK["admin"] else "none", rank < RANK["operator"], no_update)
+
+
+# ---- users (admins) ---------------------------------------------------------------------------
+
+@callback(
+    Output("users-modal", "opened"),
+    Input("users-open", "n_clicks"),
+    prevent_initial_call=True,
+)
+def open_users(_n_clicks):
+    return True
+
+
+@callback(
+    Output("users-list", "children"),
+    Output("users-shown", "data"),
+    Input("users-modal", "opened"),
+    Input("users-refresh", "data"),
+)
+def render_users(opened, _refresh):
+    """The table of users, read again after every change."""
+    if not opened:
+        raise PreventUpdate
+    try:
+        users = mcp_tools.list_users()["users"]
+    except core.ServiceError as exc:
+        return dmc.Alert(str(exc), color="red", variant="light", radius=core.RADIUS), {}
+    shown = {str(user["id"]): {"role": user["role"], "active": user["active"]} for user in users}
+    return users_table(users, (mcp_tools.current_user() or {}).get("id")), shown
+
+
+@callback(
+    Output("users-refresh", "data"),
+    Output("users-alert", "children"),
+    Output("users-alert", "color"),
+    Output("users-alert", "hide"),
+    Output("users-email", "value"),
+    Output("users-name", "value"),
+    Input("users-add", "n_clicks"),
+    Input({"type": "user-role", "id": ALL}, "value"),
+    Input({"type": "user-active", "id": ALL}, "checked"),
+    Input({"type": "user-delete", "id": ALL}, "submit_n_clicks"),
+    State("users-email", "value"),
+    State("users-name", "value"),
+    State("users-role", "value"),
+    State("users-refresh", "data"),
+    State("users-shown", "data"),
+    prevent_initial_call=True,
+)
+def change_user(_add, _roles, _active, _delete, email, name, role, refresh, shown):
+    """Add a user, change a role, (de)activate or remove one; then the table is read again (so a
+    refused change shows the real state) and the result is reported."""
+    trigger, value = ctx.triggered_id, ctx.triggered[0]["value"]
+    if value is None:                   # a delete button just drawn, not clicked
+        raise PreventUpdate
+    if trigger != "users-add" and trigger["type"] != "user-delete":
+        field = "role" if trigger["type"] == "user-role" else "active"
+        if (shown or {}).get(str(trigger["id"]), {}).get(field) == value:
+            raise PreventUpdate         # a row just drawn: the value is the one shown, nothing changed
+    clear = no_update, no_update
+    try:
+        if trigger == "users-add":
+            if not (email or "").strip():
+                return no_update, "Enter the Google account to add.", "red", False, *clear
+            user = mcp_tools.add_user((email or "").strip(), role, (name or "").strip() or None)
+            message, clear = f"{user['email']} can now sign in as {user['role']}.", ("", "")
+        elif trigger["type"] == "user-role":
+            user = mcp_tools.update_user(trigger["id"], role=value)
+            message = f"{user['email']} is now {user['role']}."
+        elif trigger["type"] == "user-active":
+            user = mcp_tools.update_user(trigger["id"], active=value)
+            message = f"{user['email']} {'can sign in again' if value else 'can no longer sign in'}."
+        else:
+            mcp_tools.delete_user(trigger["id"])
+            message = "User removed."
+    except core.ServiceError as exc:
+        return refresh + 1, str(exc), "red", False, no_update, no_update
+    return refresh + 1, message, "green", False, *clear
 
 
 @callback(

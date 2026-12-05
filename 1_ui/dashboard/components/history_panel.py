@@ -18,10 +18,9 @@ def _icon(name, size=18):
 
 
 def history_button():
-    return dmc.Paper(withBorder=True, radius=RADIUS, p="xs", children=dmc.Button(
-        "History", id="history-open", variant="light", color="gray", radius=RADIUS, size="compact-md",
-        leftSection=_icon("chart-line"),
-    ))
+    """In the toolbar, next to Schedule."""
+    return dmc.Button("History", id="history-open", variant="light", color="indigo", radius=RADIUS,
+                      size="compact-md", leftSection=_icon("chart-line"))
 
 
 def history_modal():
