@@ -30,7 +30,6 @@ MQTT_PORT = _env("MQTT_PORT", 1883, int)
 CENTRAL_URL = _env("CENTRAL_URL", "http://localhost:5100").rstrip("/")
 IRRIGATION_CONTROL_URL = _env("IRRIGATION_CONTROL_URL", "http://localhost:5600").rstrip("/")
 FIELD_INSIGHT_URL = _env("FIELD_INSIGHT_URL", "http://localhost:5800").rstrip("/")
-NOTIFICATION_URL = _env("NOTIFICATION_URL", "http://localhost:5900").rstrip("/")
 TELEGRAM_BOT_USERNAME = _env("TELEGRAM_BOT_USERNAME", "").strip().lstrip("@")     # for the "Open the bot" link
 IDENTITY_URL = _env("IDENTITY_URL", "http://localhost:5200").rstrip("/")                  # server to server
 IDENTITY_PUBLIC_URL = _env("IDENTITY_PUBLIC_URL", "http://localhost:5200").rstrip("/")    # as seen by the browser

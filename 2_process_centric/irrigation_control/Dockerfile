@@ -11,7 +11,6 @@ RUN pip install -r requirements.txt
 
 COPY common/ ./common/
 COPY 2_process_centric/irrigation_control/app.py ./
-COPY 2_process_centric/irrigation_control/components/ ./components/
 RUN useradd --system --no-create-home control
 USER control
 

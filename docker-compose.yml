@@ -87,7 +87,6 @@ services:
       DEV_LOGIN: ${DEV_LOGIN:-0}
       IRRIGATION_CONTROL_URL: http://irrigation_control:5600   # schedule modal + MCP schedule tools
       FIELD_INSIGHT_URL: http://field_insight:5800             # history modal, weather + their MCP tools
-      NOTIFICATION_URL: http://notification:5900               # told of every schedule change
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}         # for the "Open the bot" link
     ports:
       - "8050:8050"
@@ -101,8 +100,6 @@ services:
       irrigation_control:
         condition: service_started
       field_insight:
-        condition: service_started
-      notification:
         condition: service_started
     restart: unless-stopped
 
@@ -218,7 +215,8 @@ services:
     restart: unless-stopped
 
   # Irrigation control (process-centric): schedules windows (identity -> policy -> schedule ->
-  # scheduler -> field adapter) and keeps each zone in its scheduled mode. API: http://localhost:5600/docs
+  # scheduler -> field adapter -> notification) and keeps each zone in its scheduled mode.
+  # API: http://localhost:5600/docs
   irrigation_control:
     build:
       context: .
@@ -230,6 +228,7 @@ services:
       SCHEDULER_URL: http://scheduler:5400
       COMMAND_POLICY_URL: http://command_policy:5420
       FIELD_ADAPTER_URL: http://field_adapter:5500
+      NOTIFICATION_URL: http://notification:5900   # best effort: not in depends_on
     ports:
       - "5600:5600"
     healthcheck:
@@ -284,7 +283,6 @@ services:
       FIELD_ADAPTER_URL: http://field_adapter:5500
       WEATHER_ADAPTER_URL: http://weather_adapter:5510
       ZONES: "zone1,zone2,zone3"
-      SAMPLE_S: "10"
     ports:
       - "5800:5800"
     healthcheck:
@@ -357,8 +355,8 @@ services:
       retries: 3
     restart: unless-stopped
 
-  # Notification (process-centric): sends schedule changes (told by the dashboard) and rain changes
-  # (watched every WATCH_S seconds) to every linked Telegram chat. API: http://localhost:5900/docs
+  # Notification (process-centric): sends schedule changes (told by irrigation_control) and rain
+  # changes (watched every 10 s) to every linked Telegram chat. API: http://localhost:5900/docs
   notification:
     build:
       context: .
@@ -369,7 +367,6 @@ services:
       ALERT_RULES_URL: http://alert_rules:5410
       TELEGRAM_ADAPTER_URL: http://telegram_adapter:5520
       FIELD_ADAPTER_URL: http://field_adapter:5500
-      WATCH_S: "10"
     ports:
       - "5900:5900"
     healthcheck:

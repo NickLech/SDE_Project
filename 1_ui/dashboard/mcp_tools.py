@@ -9,10 +9,7 @@ so both are written for the LLM. Every tool acts as its caller, identified
 by the MCP client's Bearer token or by the browser's session cookie: irrigation_control
 checks the caller's role for the schedule and the rain mode, field_insight that the caller
 is signed in for the history and the weather, identity that the caller is an admin for the
-users.
-
-A change of the schedule is then passed to the notification service, which tells every
-linked Telegram chat.
+users. A change of the schedule is passed on to Telegram by irrigation_control.
 """
 import base64
 import logging
@@ -111,16 +108,6 @@ def _field_insight(path, params):
 
 def _identity(method, path, body=None):
     return core.request_json(method, core.IDENTITY_URL + path, body, token=caller_token())
-
-
-def _notify_schedule(action, windows):
-    """Pass a done schedule change to the notification service, which sends it to every linked
-    Telegram chat. Best effort: the change stands even if this fails."""
-    try:
-        core.request_json("POST", core.NOTIFICATION_URL + "/notify/schedule",
-                          {"action": action, "windows": windows}, token=caller_token())
-    except (core.ServiceError, OSError) as exc:
-        log.warning("schedule %s not notified: %s", action, exc)
 
 
 # ---- field ----------------------------------------------------------------------------
@@ -325,7 +312,6 @@ def add_irrigation_window(zones: list[Zone], mode: Literal["suspend", "irrigate"
     """
     body = {"zones": zones, "mode": mode, "repeat": repeat, "start": start, "end": end, "days": days, "note": note}
     result = _irrigation_control("POST", "/schedules", body=body)
-    _notify_schedule("added", result["windows"])
     return {"current_time": _now(), **result}
 
 
@@ -339,7 +325,6 @@ def delete_irrigation_window(window_id: int) -> dict:
     Returns the deleted window and the mode of its zone afterwards.
     """
     result = _irrigation_control("DELETE", f"/schedules/{window_id}")
-    _notify_schedule("deleted", [result["deleted"]])
     return {"current_time": _now(), **result}
 
 
