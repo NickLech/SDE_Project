@@ -1,4 +1,4 @@
-"""JWT creation and verification, with no web-framework dependency (used by FastAPI services and by Dash/Flask).
+"""JWT creation and verification, with no web-framework dependency (FastAPI services and Dash).
 
 User token claims:    sub (user id), email, role (viewer|operator|admin), jti, iat, exp
 Service token claims: sub (service name), role = "service", jti, iat, exp
@@ -12,27 +12,23 @@ import uuid
 
 import jwt
 
+SECRET = os.environ.get("JWT_SECRET", "")   # checked on import: a service without it fails at startup
+if len(SECRET) < 16:
+    raise RuntimeError("JWT_SECRET must be set (at least 16 characters)")
 ALGORITHM = "HS256"
 COOKIE_NAME = "session"
 RANK = {"viewer": 1, "operator": 2, "admin": 3}
 
 
-def secret():
-    value = os.environ.get("JWT_SECRET", "")
-    if len(value) < 16:
-        raise RuntimeError("JWT_SECRET must be set (at least 16 characters)")
-    return value
-
-
 def create_token(sub, role, ttl_s, **claims):
     now = int(time.time())
     payload = {"sub": str(sub), "role": role, "jti": uuid.uuid4().hex, "iat": now, "exp": now + int(ttl_s), **claims}
-    return jwt.encode(payload, secret(), algorithm=ALGORITHM)
+    return jwt.encode(payload, SECRET, algorithm=ALGORITHM)
 
 
 def decode_token(token):
     """Returns the claims, or raises jwt.PyJWTError (expired, bad signature, malformed)."""
-    return jwt.decode(token, secret(), algorithms=[ALGORITHM], options={"require": ["exp", "sub", "role", "jti"]})
+    return jwt.decode(token, SECRET, algorithms=[ALGORITHM], options={"require": ["exp", "sub", "role", "jti"]})
 
 
 def token_from(authorization, cookie):

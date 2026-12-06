@@ -34,7 +34,6 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from common.auth import require_service
-from common.tokens import secret
 
 PORT = int(os.environ.get("PORT", 5530))
 BASE_URL = os.environ.get("LLM_BASE_URL", "").strip().rstrip("/")
@@ -222,7 +221,6 @@ async def chat(body: Chat):
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    secret()    # fail at startup, not at the first request, if JWT_SECRET is missing
     if API not in PROTOCOLS:
         raise SystemExit(f"LLM_API must be one of {', '.join(PROTOCOLS)}, not '{API}'")
     if not BASE_URL:

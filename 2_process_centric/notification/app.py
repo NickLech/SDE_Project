@@ -22,11 +22,11 @@ from typing import Literal
 
 import httpx
 import uvicorn
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from common.auth import bearer
-from common.tokens import COOKIE_NAME, RANK, create_token, secret, token_from
+from common.auth import user_token
+from common.tokens import RANK, create_token
 
 PORT = int(os.environ.get("PORT", 5900))
 IDENTITY_URL = os.environ.get("IDENTITY_URL", "http://localhost:5200").rstrip("/")
@@ -130,13 +130,6 @@ async def watch_rain():
 
 
 # ---- API
-def user_token(request: Request, _=Depends(bearer)):
-    token = token_from(request.headers.get("authorization"), request.cookies.get(COOKIE_NAME))
-    if not token:
-        raise HTTPException(401, "missing token")
-    return token
-
-
 @asynccontextmanager
 async def lifespan(_app):
     task = asyncio.create_task(watch_rain())
@@ -171,5 +164,4 @@ async def schedule_changed(change: ScheduleChange, background: BackgroundTasks, 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)     # not a line for every reading
-    secret()    # fail at startup, not at the first request, if JWT_SECRET is missing
     uvicorn.run(app, host="0.0.0.0", port=PORT)

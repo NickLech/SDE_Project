@@ -1,13 +1,14 @@
 """FastAPI dependencies on top of common.tokens.
 
-    Depends(require_role("operator"))   a user with at least that role (admin > operator > viewer)
-    Depends(require_service)            an internal service token
+    Depends(user_token)        the caller's raw token, to forward to a lower service
+    Depends(get_principal)     the claims of a valid user or service token
+    Depends(require_service)   an internal service token
 """
 import jwt
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPBearer
 
-from common.tokens import COOKIE_NAME, RANK, decode_token, token_from
+from common.tokens import COOKIE_NAME, decode_token, token_from
 
 
 # Only declares the scheme, so the Swagger UI (/docs) shows an "Authorize" button;
@@ -15,22 +16,18 @@ from common.tokens import COOKIE_NAME, RANK, decode_token, token_from
 bearer = HTTPBearer(auto_error=False, description="User or service JWT")
 
 
-def get_principal(request: Request, _=Depends(bearer)):
+def user_token(request: Request, _=Depends(bearer)):
     token = token_from(request.headers.get("authorization"), request.cookies.get(COOKIE_NAME))
     if not token:
         raise HTTPException(401, "missing token")
+    return token
+
+
+def get_principal(token=Depends(user_token)):
     try:
         return decode_token(token)
     except jwt.PyJWTError:
         raise HTTPException(401, "invalid or expired token")
-
-
-def require_role(min_role):
-    def dependency(principal=Depends(get_principal)):
-        if RANK.get(principal["role"], 0) < RANK[min_role]:
-            raise HTTPException(403, f"requires role {min_role}")
-        return principal
-    return dependency
 
 
 def require_service(principal=Depends(get_principal)):

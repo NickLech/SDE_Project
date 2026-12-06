@@ -5,7 +5,7 @@ import uvicorn
 from fastapi import FastAPI
 from starlette.middleware.sessions import SessionMiddleware
 
-from common.tokens import secret
+from common.tokens import SECRET
 from components import config
 from components.db import init_db
 from components.routes_auth import router as auth_router
@@ -16,7 +16,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname
 
 app = FastAPI(title="Identity service")
 # Only holds the short-lived OAuth state/nonce during the Google redirect.
-app.add_middleware(SessionMiddleware, secret_key=secret(), same_site="lax", https_only=config.COOKIE_SECURE,
+app.add_middleware(SessionMiddleware, secret_key=SECRET, same_site="lax", https_only=config.COOKIE_SECURE,
                    max_age=600, session_cookie="oauth_state")
 app.include_router(auth_router)
 app.include_router(users_router)

@@ -3,22 +3,14 @@ MCP assistant) with the user's token. Times are Europe/Rome, 'YYYY-MM-DDTHH:MM'.
 import asyncio
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, Query
 from pydantic import BaseModel, Field
 
-from common.auth import bearer
-from common.tokens import COOKIE_NAME, token_from
+from common.auth import user_token
 from components import clients, policy
 from components.apply import apply_modes
 
 router = APIRouter(tags=["schedules"])
-
-
-def user_token(request: Request, _=Depends(bearer)):
-    token = token_from(request.headers.get("authorization"), request.cookies.get(COOKIE_NAME))
-    if not token:
-        raise HTTPException(401, "missing token")
-    return token
 
 
 class ScheduleIn(BaseModel):

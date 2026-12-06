@@ -38,7 +38,6 @@ import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Query
 
 from common.auth import require_service
-from common.tokens import secret
 
 MQTT_HOST = os.environ.get("MQTT_HOST", "localhost")
 MQTT_PORT = int(os.environ.get("MQTT_PORT", 1883))
@@ -261,5 +260,4 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     if not (API_KEY and LAT and LON):
         raise SystemExit("OPENWEATHER_API_KEY, WEATHER_LAT and WEATHER_LON must be set in .env")
-    secret()    # fail at startup, not at the first request, if JWT_SECRET is missing
     uvicorn.run(app, host="0.0.0.0", port=PORT)

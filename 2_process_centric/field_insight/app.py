@@ -25,11 +25,11 @@ from typing import Literal, Optional
 
 import httpx
 import uvicorn
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query
 
 from common import localtime
-from common.auth import bearer
-from common.tokens import COOKIE_NAME, create_token, secret, token_from
+from common.auth import user_token
+from common.tokens import create_token
 
 PORT = int(os.environ.get("PORT", 5800))
 IDENTITY_URL = os.environ.get("IDENTITY_URL", "http://localhost:5200").rstrip("/")
@@ -115,13 +115,6 @@ async def record_loop():
 
 
 # ---- API
-def user_token(request: Request, _=Depends(bearer)):
-    token = token_from(request.headers.get("authorization"), request.cookies.get(COOKIE_NAME))
-    if not token:
-        raise HTTPException(401, "missing token")
-    return token
-
-
 async def signed_in(token=Depends(user_token)):
     """Any active user (401 if the token is invalid, revoked or the user inactive)."""
     return await _call("GET", f"{IDENTITY_URL}/users/me", token=token)
@@ -179,5 +172,4 @@ async def weather(city: Optional[str] = Query(None, min_length=1, max_length=100
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)     # not a line for every sample
-    secret()    # fail at startup, not at the first request, if JWT_SECRET is missing
     uvicorn.run(app, host="0.0.0.0", port=PORT)

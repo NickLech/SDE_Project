@@ -1,0 +1,25 @@
+"""Startup shared by the FastAPI services.
+
+    app = create_app(title=..., description=...)   a FastAPI app with GET /health (compose healthcheck)
+    run(app, PORT)                                 logging, then uvicorn on 0.0.0.0:PORT
+"""
+import logging
+
+import uvicorn
+from fastapi import FastAPI
+
+
+def create_app(**kwargs):
+    app = FastAPI(**kwargs)
+
+    @app.get("/health")
+    def health():
+        return {"status": "ok"}
+
+    return app
+
+
+def run(app, port):
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)   # no line for every outgoing request
+    uvicorn.run(app, host="0.0.0.0", port=port)

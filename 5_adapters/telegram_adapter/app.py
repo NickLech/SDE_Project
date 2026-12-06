@@ -29,7 +29,6 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from common.auth import require_service
-from common.tokens import secret
 
 PORT = int(os.environ.get("PORT", 5520))
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
@@ -200,7 +199,6 @@ async def get_updates(offset: Optional[int] = Query(None, description="The last 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)     # its request lines would show the token
-    secret()    # fail at startup, not at the first request, if JWT_SECRET is missing
     if not TOKEN:
         log.warning("TELEGRAM_BOT_TOKEN is empty: nothing will be sent to Telegram")
     uvicorn.run(app, host="0.0.0.0", port=PORT)

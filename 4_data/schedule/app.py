@@ -5,14 +5,11 @@ import logging
 import uvicorn
 from fastapi import FastAPI
 
-from common.tokens import secret
 from components import config
 from components.db import init_db
 from components.routes_windows import router as windows_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-
-secret()    # fail at startup, not at the first request, if JWT_SECRET is missing
 
 app = FastAPI(
     title="Schedule service",

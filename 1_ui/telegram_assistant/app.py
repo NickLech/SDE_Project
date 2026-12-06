@@ -27,7 +27,6 @@ import httpx
 
 import assistant
 import services
-from common.tokens import secret
 from services import IDENTITY_URL, TELEGRAM_ADAPTER_URL, call, send
 
 DASHBOARD_URL = os.environ.get("DASHBOARD_URL", "http://localhost:8050").rstrip("/")
@@ -173,6 +172,5 @@ def run():
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)     # not a line for every long poll
-    secret()    # fail at startup if JWT_SECRET is missing
     log.info("started")
     run()

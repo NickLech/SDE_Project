@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 
 from common import localtime
 from common.auth import require_service
-from common.tokens import RANK, secret
+from common.tokens import RANK
 
 PORT = int(os.environ.get("PORT", 5420))
 ZONES = [z.strip() for z in os.environ.get("ZONES", "zone1,zone2,zone3").split(",") if z.strip()]
@@ -122,5 +122,4 @@ def check(command: Command = Body(openapi_examples=EXAMPLES)) -> dict:
 
 
 if __name__ == "__main__":
-    secret()    # fail at startup, not at the first request, if JWT_SECRET is missing
     uvicorn.run(app, host="0.0.0.0", port=PORT)

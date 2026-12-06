@@ -18,7 +18,6 @@ from fastapi import Body, Depends, FastAPI
 from pydantic import BaseModel, Field
 
 from common.auth import require_service
-from common.tokens import secret
 
 PORT = int(os.environ.get("PORT", 5410))
 ZONES = os.environ.get("ZONES", "zone1,zone2,zone3").split(",")
@@ -134,5 +133,4 @@ def rain_rule(change: RainChange = Body(openapi_examples=RAIN_EXAMPLE)):
 
 
 if __name__ == "__main__":
-    secret()    # fail at startup, not at the first request, if JWT_SECRET is missing
     uvicorn.run(app, host="0.0.0.0", port=PORT)

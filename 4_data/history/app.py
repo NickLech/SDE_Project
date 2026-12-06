@@ -17,7 +17,6 @@ from fastapi import Depends, FastAPI, Query
 from pydantic import AfterValidator, BaseModel, Field
 
 from common.auth import require_service
-from common.tokens import secret
 
 PORT = int(os.environ.get("PORT", 5700))
 DB_PATH = os.environ.get("DB_PATH", "/data/history.db")
@@ -105,7 +104,6 @@ def get_samples(zone: str,
 
 
 if __name__ == "__main__":
-    secret()    # fail at startup, not at the first request, if JWT_SECRET is missing
     with sqlite3.connect(DB_PATH) as conn:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(SCHEMA.read_text(encoding="utf-8"))
