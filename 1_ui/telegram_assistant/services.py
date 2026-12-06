@@ -36,6 +36,10 @@ class NotLinked(Exception):
     """The chat is not linked to an account."""
 
 
+class NotActive(Exception):
+    """The chat's account has been deactivated by an admin."""
+
+
 def call(method, url, **kwargs):
     """A lower service, with our service token."""
     headers = {"Authorization": f"Bearer {create_token('telegram_assistant', 'service', 60)}"}
@@ -136,7 +140,7 @@ class Typing:
 
 def chat_user(chat_id):
     """The chat's user and a short-lived token of theirs: {token, expires_at, user}.
-    Raises NotLinked, or Unavailable (identity down, account not active)."""
+    Raises NotLinked, NotActive, or Unavailable (identity down)."""
     try:
         resp = call("POST", f"{IDENTITY_URL}/telegram/{chat_id}/token")
     except httpx.HTTPError as exc:
@@ -144,7 +148,7 @@ def chat_user(chat_id):
     if resp.status_code == 404:
         raise NotLinked()
     if resp.status_code == 403:
-        raise Unavailable("your account is not active")
+        raise NotActive()
     if resp.status_code != 200:
         raise Unavailable(f"identity: {resp.status_code} {_detail(resp)[:200]}")
     return resp.json()

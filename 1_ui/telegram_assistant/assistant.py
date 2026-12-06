@@ -14,7 +14,6 @@ silence or with /new.
 """
 import html
 import logging
-import os
 import re
 import secrets
 import time
@@ -32,7 +31,7 @@ IDLE_RESET_S = 3600             # a chat silent this long starts a new conversat
 CONFIRM_TTL_S = 300             # how long Confirm can be pressed
 # The LLM's context is limited: a longer tool result is cut (the tools return far less), and
 # the results of earlier messages are sent again shortened.
-TOOL_RESULT_MAX_CHARS = int(os.environ.get("TOOL_RESULT_MAX_CHARS", 20000))
+TOOL_RESULT_MAX_CHARS = 20000
 OLD_RESULT_MAX_CHARS = 2000
 # After a tool's result a small model tends to answer in the language of the conversation so
 # far: each tool result ends with a reminder that quotes the user's message.
@@ -68,7 +67,7 @@ def interrupted(chat_id):
 
 def on_message(chat_id, text):
     """Answer a text message."""
-    account = services.chat_user(chat_id)       # raises NotLinked
+    account = services.chat_user(chat_id)       # raises NotLinked, NotActive
     chat = chats.get(chat_id)
     if chat is None or time.time() - chat.last > IDLE_RESET_S:
         chat = chats[chat_id] = Chat()
@@ -251,7 +250,12 @@ def on_button(chat_id, data, message_id):
     elif time.time() > pending["expires"]:
         _finish(chat_id, chat, "⌛ Expired. Nothing was changed.", "Not confirmed in time: nothing was done.")
     else:
-        account = services.chat_user(chat_id)   # a new token, with the role the user has now
+        try:
+            account = services.chat_user(chat_id)   # a new token, with the role the user has now
+        except services.NotActive:
+            _finish(chat_id, chat, "⛔ Not done: your account is not active.",
+                    "Not done: the user's account has been deactivated.")
+            raise
         results = [_call_tool(account["token"], call) for call in pending["calls"]]
         errors = [re.sub(r"^ERROR: (\w+Error: )?", "", text) for text, failed, _ in results if failed]
         _finish(chat_id, chat, f"⚠️ Not done: {errors[0][:300]}" if errors else "✅ Done",

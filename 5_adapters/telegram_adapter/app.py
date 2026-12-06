@@ -129,14 +129,14 @@ async def typing(chat_id: int):
 
 
 class Profile(BaseModel):
-    description: str = Field(min_length=1, max_length=512,
-                             description='Shown in an empty chat with the bot, under "What can this bot do?"')
-    short_description: str = Field(min_length=1, max_length=120, description="Shown on the bot's profile page")
+    description: str = Field(max_length=512, description='Shown in an empty chat with the bot, under '
+                                                         '"What can this bot do?"; empty: none')
+    short_description: str = Field(max_length=120, description="Shown on the bot's profile page; empty: none")
 
 
 @app.put("/profile", status_code=204, dependencies=service)
 async def set_profile(body: Profile):
-    """Set the bot's descriptions."""
+    """Set the bot's descriptions (an empty one is removed)."""
     await bot_api("setMyDescription", {"description": body.description})
     await bot_api("setMyShortDescription", {"short_description": body.short_description})
 
