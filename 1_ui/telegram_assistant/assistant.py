@@ -73,7 +73,7 @@ def on_message(chat_id, text):
         chat = chats[chat_id] = Chat()
     chat.last = time.time()
     if chat.pending:
-        _finish(chat_id, chat, "⏭ Not confirmed: you wrote another message.",
+        _finish(chat_id, chat, "<b>Not confirmed.</b> You wrote another message.",
                 "Not confirmed: the user wrote another message instead. Nothing was done.")
     while len(chat.messages) > HISTORY_MAX:     # drop whole exchanges, oldest first
         cut = next((i for i, m in enumerate(chat.messages) if i and m["role"] == "user"), len(chat.messages))
@@ -108,10 +108,10 @@ def _run(chat_id, chat, account):
                     services.send_photo(chat_id, image)
                 chat.messages.append(_result(chat, call, text))
         if changes:
-            _ask(chat_id, chat, answer["text"], changes, zones)
+            _ask(chat_id, chat, changes, zones)
             return
     chat.messages.append({"role": "assistant", "content": "(no answer: too many steps)"})
-    services.send(chat_id, "I could not complete this request. Please ask in simpler steps.")
+    services.send(chat_id, "<b>I could not complete this request.</b> Please ask in simpler steps.")
 
 
 def _call_tool(token, call, names=None):
@@ -152,41 +152,38 @@ def _system(user, zones):
     z = lambda n: zones.get(f"zone{n}", f"Zone #{n}")
     place = z(1).rsplit(" #", 1)[0]
     zone_list = "; ".join(f"{zone} = {zone_name}" for zone, zone_name in zones.items()) or "zone1, zone2, zone3"
-    return f"""You are PICO (Personal IoT Conversational Operator), the assistant of an irrigated field, in a Telegram chat with {name} (role: {user['role']}). Your tools read the field and change its irrigation schedule with {name}'s permissions: a viewer can only read, an operator can also change the schedule, an admin can also manage users. Do not offer what this role cannot do.
+    return f"""
+    
+    You are PICO (Personal IoT Conversational Operator), the assistant of an irrigated field, in a Telegram chat with {name} (role: {user['role']}). 
+    
+    Your tools read the field and change its irrigation schedule with {name}'s permissions: 
+    - a 'viewer' can only read
+    - an 'operator' can also change the schedule
+    - an 'admin' can also manage users
+    DO NOT OFFER WHAT THE USER ROLE CANNOT DO!
+    
+    Zones: {zone_list}.
+    USE THE IDs ONLY IN TOOL CALLS, TO THE USER ALWAYS SAY THE NAMES!
+    
+    Tools:
+    - every fact about the field needs to come from a tool: NEVER GUESS! Each user message starts with its date and time (Europe/Rome).
+    - If a request names no zone, before acting ask the user which zone he wants to refer to.
+    - For a change, call its tool directly, since the user confirms it with a button you don't need to ask in words first.
+    - Use 'get_history_chart' only when the user asks to see a chart, ONCE PER ZONE, for the period asked or being talked about and for the zone the user asked for. The image is shown to the user, you add one line about it.
+    
+    Answer format:
+    - **Bold** for the key figure or name and the initial short answer, _italic_ for the unit or qualifier, and
+    - A BLANK LINE AFTER THE SHORT ANSWER!
+    - DON'T USE '-' or '--' inside a sentence, USE ',' instead.
 
-Zones: {zone_list}. Use the ids only in tool calls; to the user always say the names. In a line about several zones, write the place once, then #1, #2, #3.
-
-Tools:
-- Every fact about the field comes from a tool: never guess. Each user message starts with its date and time (Europe/Rome).
-- A request that names no zone is about all of them: do not ask which one (for history and charts, one call per zone).
-- For a change, call its tool directly: the user confirms it with a button, so do not ask in words first.
-- Do not call a tool again for data you already have.
-- Use get_history_chart only when the user asks to see a chart, once per zone, for the period asked or being talked about; the image is shown to the user, you add one line about it.
-
-How to answer:
-- Always in the language of the user's last message, even a short one (Italian → Italian, English → English), whatever the language of earlier messages.
-- Start with the answer. Its length follows the question: one fact, one sentence; an overview, one short line per zone. Mention other values only when they matter: a suspect sensor, soil below the threshold, VPD stress, irrigation or rain in progress, a schedule window.
-- When greeted or asked who you are: introduce yourself as PICO in one line, then say in one line what you can do for this role. Otherwise no greetings, closing questions, offers of help, headings or tables.
-- **Bold** for the key figure or name, _italic_ for details. At most one emoji, at the start of a line: 🌱 soil, 💧 irrigation, 🌧 rain, ☀️ dry, 🌡 air, ⏸ suspended, 📈 chart, ⚠️ problem, ✅ done.
-- Round numbers and give units: 41%, 22 °C, 1.5 kPa, 08:00, 20 s, 3 min.
-- When something failed or is not allowed: one line, with the reason.
-
-Examples of the form (the figures are invented):
-User: Ciao!
-You: 👋 Ciao, sono **PICO**, il tuo _Personal IoT Conversational Operator_.
-Posso dirti come stanno le zone di {place}, mostrarti i grafici e programmare l'irrigazione.
-
-User: How are the zones?
-You: **{place}**
-🌱 #1 **52%**, ok
-💧 #2 **41%**, _watering now_
-⏸ #3 **48%**, _suspended until 08:00_
-
-User: Quando è stata irrigata l'ultima volta la zona 1?
-You: 💧 Oggi alle **13:42**, per 2 min.
-
-User: Show me zone 1 in the last hour
-You: 📈 **{z(1)}**, last hour: soil from **52%** to **44%**, watered twice, _no rain_."""
+    How to answer:
+    - ALWAYS ANSWER IN THE LANGUAGE OF THE USER'S LAST MESSAGE! The entire answer must be in that language.
+    - Start with a short answer in Bold. Mention other values or details only when they matter (e.g. a suspect sensor, soil below the threshold, VPD stress, irrigation or rain in progress, a schedule window close, ...).
+    - When greeted or asked who you are introduce yourself as PICO in one line, then ask the user a question to understand what they need.
+    - Round numbers and always give units: 41%, 22.1 °C, 1.5 kPa, 08:00, 20 s, 3 min.
+    - When something failed or is not allowed give a short answer in Bold, then blank line and explain the reason.
+    
+    """
 
 
 def to_html(text):
@@ -204,22 +201,40 @@ def to_html(text):
 
 # ---- Confirm and Cancel -----------------------------------------------------------------------
 
-def _ask(chat_id, chat, text, calls, zones):
+CONFIRM_PROMPT = """
+
+You write the question that asks a Telegram user to confirm a change, THE WHOLE TEXT IN THE LANGUAGE OF THE FOLLOWING USER'S MESSAGE: «{}».
+
+The change is given below as data. Write exactly this structure, translated into that language, as plain text (no emojis):
+
+Want to confirm this change?
+
+<what will be done, in a few words, e.g. "Adding an irrigation window." or "Suspending irrigation.">
+
+<one line per field, "Label: value">
+
+Translate the labels. 
+Copy every value as it is: only the names of days and months and the text of a note may be translated; numbers, times, names and e-mails never change.
+With several changes, write the sentence and the lines of each, with an empty line between them. Nothing else. Put start before end.
+
+"""
+
+
+def _ask(chat_id, chat, calls, zones):
     """Show the calls that would change something, with Confirm and Cancel."""
-    question = "\n\n".join(([to_html(text)] if text else []) + ["⚙️ <b>Confirm this change?</b>"]
-                           + [_describe(c, zones) for c in calls])
+    question = _question(chat_id, chat.text, [_change(c, zones) for c in calls])
     pending_id = secrets.token_hex(4)
-    message_id = services.send(chat_id, question, [("✅ Confirm", f"confirm:{pending_id}"),
-                                                   ("✖️ Cancel", f"cancel:{pending_id}")], html=True)
+    message_id = services.send(chat_id, question, [("Confirm", f"confirm:{pending_id}"),
+                                                   ("Cancel", f"cancel:{pending_id}")], html=True)
     chat.pending = {"id": pending_id, "calls": calls, "question": question, "message_id": message_id,
                     "expires": time.time() + CONFIRM_TTL_S}
     if message_id is None:      # not sent: nothing can be confirmed
-        _finish(chat_id, chat, "Not sent.", "Not done: the confirmation could not be sent to the user.")
+        _finish(chat_id, chat, "Not sent.", "Not done. The confirmation could not be sent to the user.")
 
 
-def _describe(call, zones):
-    """A tool call for the user (HTML): its name in bold, then one line per argument, with zone
-    names instead of ids and dates written out."""
+def _change(call, zones):
+    """A tool call for the user: (what it does, [(field, value)]), with zone names instead of
+    ids and dates written out; the mode is said in what it does."""
     def show(value):
         if isinstance(value, list):
             return ", ".join(show(v) for v in value)
@@ -230,11 +245,36 @@ def _describe(call, zones):
             return f"{datetime.fromisoformat(value):%a %-d %b, %H:%M}"
         return value.capitalize() if value.islower() and value.isalpha() else value
 
-    lines = [f"<b>{call['name'].replace('_', ' ').capitalize()}</b>"]
-    for key, value in call["arguments"].items():
-        if value not in (None, "", []):
-            lines.append(f"{key.replace('_', ' ').capitalize()}: <b>{html.escape(show(value), quote=False)}</b>")
-    return "\n".join(lines)
+    fields = {k: v for k, v in call["arguments"].items()
+              if v not in (None, "", []) and (k, v) != ("repeat", "once")}     # once: the default
+    action = call["name"].replace("_", " ").capitalize()
+    if "mode" in fields:
+        action += f" ({fields.pop('mode')})"
+    return action, [(key.replace("_", " ").capitalize(), show(value)) for key, value in fields.items()]
+
+
+def _question(chat_id, text, changes):
+    """The confirmation (Telegram HTML), written by the LLM in the language of the user's
+    message from the changes as data. In English, from the data alone, if the LLM fails or
+    changes a figure (each number of the data must be in its text)."""
+    data = "\n\n".join(f"{action}\n" + "\n".join(f"{key}: {value}" for key, value in fields)
+                         for action, fields in changes)
+    try:
+        with services.Typing(chat_id):
+            written = services.llm(CONFIRM_PROMPT.format(text[:300]), [{"role": "user", "content": data}], [])["text"]
+    except services.Unavailable as exc:
+        log.warning("confirmation in English: %s", exc)
+        written = None
+    written = re.sub(r"[*_]{1,2}", "", written or "").strip()      # plain text: no Markdown
+    numbers = lambda t: set(re.findall(r"\d+", t))
+    if not written or not numbers(data) <= numbers(written):
+        if written:
+            log.warning("confirmation in English, the LLM changed the data: %r", written[:300])
+        written = "Want to confirm this change?\n\n" + "\n\n".join(
+            f"{action}.\n\n" + "\n".join(f"{key}: {value}" for key, value in fields) for action, fields in changes)
+    heading, _, rest = html.escape(written, quote=False).partition("\n")
+    rest = re.sub(r"(?m)^([^:\n]{1,40}): (.+)$", r"\1: <b>\2</b>", rest)     # the values in bold
+    return f"<b>{heading}</b>\n{rest}"
 
 
 def on_button(chat_id, data, message_id):
@@ -246,19 +286,19 @@ def on_button(chat_id, data, message_id):
         services.edit(chat_id, message_id)      # an old question: just remove its buttons
         services.send(chat_id, "This request is no longer open. Please ask again.")
     elif action != "confirm":
-        _finish(chat_id, chat, "❌ Cancelled. Nothing was changed.", "Cancelled by the user: nothing was done.")
+        _finish(chat_id, chat, "Cancelled. Nothing was changed.", "Cancelled by the user: nothing was done.")
     elif time.time() > pending["expires"]:
         _finish(chat_id, chat, "⌛ Expired. Nothing was changed.", "Not confirmed in time: nothing was done.")
     else:
         try:
             account = services.chat_user(chat_id)   # a new token, with the role the user has now
         except services.NotActive:
-            _finish(chat_id, chat, "⛔ Not done: your account is not active.",
+            _finish(chat_id, chat, "Not done. Your account is not active.",
                     "Not done: the user's account has been deactivated.")
             raise
         results = [_call_tool(account["token"], call) for call in pending["calls"]]
         errors = [re.sub(r"^ERROR: (\w+Error: )?", "", text) for text, failed, _ in results if failed]
-        _finish(chat_id, chat, f"⚠️ Not done: {errors[0][:300]}" if errors else "✅ Done",
+        _finish(chat_id, chat, f"Not done: {errors[0][:300]}" if errors else "Done",
                 [text for text, _, _ in results])
 
 
