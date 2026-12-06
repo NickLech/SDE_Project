@@ -17,6 +17,7 @@ import asyncio
 import html
 import logging
 import os
+import re
 from contextlib import asynccontextmanager
 from typing import Literal, Optional
 
@@ -44,9 +45,11 @@ def _why(exc):
 
 
 def as_html(text):
-    """alert_rules' plain text for Telegram: its first line (the title) in bold."""
-    title, _, rest = text.partition("\n")
-    return f"<b>{html.escape(title, quote=False)}</b>" + (f"\n{html.escape(rest, quote=False)}" if rest else "")
+    """alert_rules' plain text for Telegram: its first line (the title) and the values of its
+    "Label: value" lines in bold."""
+    title, _, rest = html.escape(text, quote=False).partition("\n")
+    rest = re.sub(r"(?m)^([^:\n]{1,40}): (.+)$", r"\1: <b>\2</b>", rest)
+    return f"<b>{title}</b>" + (f"\n{rest}" if rest else "")
 
 
 async def broadcast(messages, what):

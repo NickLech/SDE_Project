@@ -1,8 +1,8 @@
 """Alert rules (business logic): which changes deserve a notification, and its text.
 
 Stateless: the notification service describes a change and gets back the messages to
-send, none if it is not worth telling. Messages are plain text, times Europe/Rome, zones
-named like the dashboard's cards ("<place> #2").
+send, none if it is not worth telling. Messages are plain text: a title, a sentence, then
+"Label: value" lines; times Europe/Rome, zones named like the dashboard's cards ("<place> #2").
 
   POST /rules/schedule   a schedule window was added or removed
   POST /rules/rain       the rain of each zone at two consecutive readings
@@ -19,7 +19,7 @@ from common.auth import require_service
 from common.service import create_app, run
 
 PORT = 5410
-MODES = {"suspend": "⏸ Suspend", "irrigate": "💧 Irrigate"}
+ADDED = {"suspend": "suspended irrigation", "irrigate": "scheduled irrigation"}
 
 
 # ---- input
@@ -67,29 +67,28 @@ class RainChange(BaseModel):
 
 
 class Messages(BaseModel):
-    messages: list[str] = Field(description="Plain text, the first line the title; none: nothing to tell")
+    messages: list[str] = Field(description='Plain text: the title, a sentence, then "Label: value" lines; '
+                                            'none: nothing to tell')
 
 
 # ---- text
-def zones_text(zones, place, every=()):
-    """The zones by name, or "all zones" when they are all of `every` (2 or more)."""
-    if len(every) > 1 and set(zones) >= set(every):
-        return "all zones"
+def zones_text(zones, place):
     return ", ".join(f"{place or 'Zone'} #{zone.removeprefix('zone')}" for zone in sorted(zones))
 
 
-def _day(at):
-    return f"{at:%a} {at.day} {at:%b %H:%M}"         # Sat 5 Dec 14:00
+def message(title, sentence, fields):
+    """Title, sentence, then a "Label: value" line per field that has a value."""
+    return f"{title}\n\n{sentence}\n\n" + "\n".join(f"{label}: {value}" for label, value in fields if value)
 
 
-def when(window):
-    """Sat 5 Dec 14:00 → 18:00, Sat 5 Dec 14:00 → Sun 6 Dec 08:00 or Every Mon, Thu 06:30 → 06:45."""
+def window_fields(window):
+    """Repeat (weekly only), Start and End: Sat 5 Dec, 14:00, or 06:30 every week."""
     if window.repeat == "weekly":
         days = ", ".join(day.capitalize() for day in window.days or [])
         next_day = " (next day)" if window.end <= window.start else ""
-        return f"Every {days} {window.start} → {window.end}{next_day}"
-    start, end = datetime.fromisoformat(window.start), datetime.fromisoformat(window.end)
-    return f"{_day(start)} → {end:%H:%M}" if end.date() == start.date() else f"{_day(start)} → {_day(end)}"
+        return [("Repeat", f"Every {days}"), ("Start", window.start), ("End", window.end + next_day)]
+    day = lambda value: f"{datetime.fromisoformat(value):%a %-d %b, %H:%M}"
+    return [("Start", day(window.start)), ("End", day(window.end))]
 
 
 # ---- API
@@ -115,13 +114,14 @@ def schedule_rule(change: ScheduleChange = Body(openapi_examples=SCHEDULE_EXAMPL
     for window in change.windows:
         groups.setdefault(window.model_dump_json(exclude={"zone"}), []).append(window)
     who = f"{change.by.display_name or change.by.email} ({change.by.role})"
-    title = "🗓 Schedule added" if change.action == "added" else "🗑 Schedule removed"
     messages = []
     for windows in groups.values():
-        first = windows[0]
-        lines = [f"{title} by {who}", f"{MODES[first.mode]} · {zones_text([w.zone for w in windows], change.place)}",
-                 when(first)] + ([f"📝 {first.note}"] if first.note else [])
-        messages.append("\n".join(lines))
+        first, zones = windows[0], zones_text([w.zone for w in windows], change.place)
+        if change.action == "added":
+            sentence, fields = f"{who} {ADDED[first.mode]}.", [("Zones", zones)]
+        else:
+            sentence, fields = f"{who} removed an irrigation window.", [("Mode", first.mode.capitalize()), ("Zones", zones)]
+        messages.append(message("Schedule changed", sentence, fields + window_fields(first) + [("Note", first.note)]))
     return {"messages": messages}
 
 
@@ -132,11 +132,12 @@ def rain_rule(change: RainChange = Body(openapi_examples=RAIN_EXAMPLE)) -> Messa
     started = [zone for zone, on in change.after.items() if on and change.before.get(zone) is False]
     stopped = [zone for zone, on in change.after.items() if not on and change.before.get(zone) is True]
     if change.mode in (None, "auto"):
-        cause = f"OpenWeather: {change.description}" if change.description else "OpenWeather"
+        cause = f"OpenWeather, {change.description}" if change.description else "OpenWeather"
     else:
-        cause = f"Rain mode forced to {change.mode}"
-    messages = [f"{icon} Rain {what} · {zones_text(zones, change.place, change.after)}\n{cause}"
-                for icon, what, zones in (("🌧", "started", started), ("☀️", "stopped", stopped)) if zones]
+        cause = f"Rain mode set to {change.mode}"
+    messages = [message(f"Rain {what}", f"It {what} raining on the field.",
+                        [("Zones", zones_text(zones, change.place)), ("Cause", cause)])
+                for what, zones in (("started", started), ("stopped", stopped)) if zones]
     return {"messages": messages}
 
 
