@@ -15,20 +15,20 @@ Actions and their rules:
   schedule.delete   operator or admin
   rain.set          operator or admin (the rain override of the field simulator)
 
-Env: ZONES, PORT, JWT_SECRET. API docs: http://localhost:5420/docs
+Env: ZONES (the zones that exist). API docs: http://localhost:5420/docs
 """
 import os
-from typing import Literal
+from typing import Literal, Optional
 
-import uvicorn
-from fastapi import Body, Depends, FastAPI
+from fastapi import Body, Depends
 from pydantic import BaseModel, Field
 
 from common import localtime
 from common.auth import require_service
+from common.service import create_app, run
 from common.tokens import RANK
 
-PORT = int(os.environ.get("PORT", 5420))
+PORT = 5420
 ZONES = [z.strip() for z in os.environ.get("ZONES", "zone1,zone2,zone3").split(",") if z.strip()]
 MIN_ROLE = {"schedule.read": "viewer", "schedule.add": "operator", "schedule.delete": "operator",
             "rain.set": "operator"}
@@ -41,10 +41,18 @@ class Denied(Exception):
 
 
 class Command(BaseModel):
-    action: Literal["schedule.read", "schedule.add", "schedule.delete", "rain.set"]
-    role: str = Field(description="The user's current role (identity): viewer, operator or admin")
+    action: Literal[tuple(MIN_ROLE)]
+    role: Literal["viewer", "operator", "admin"] = Field(description="The user's current role (identity)")
     request: dict = Field(default_factory=dict, description="The command's fields: schedule.read {zone}; "
                                                             "schedule.add {zones, repeat, start, end, ...}")
+
+
+class Decision(BaseModel):
+    allowed: bool
+    request: Optional[dict] = Field(None, description="Allowed: the request, cleaned up")
+    status: Optional[int] = Field(None, description="Not allowed: the HTTP error the caller should give, "
+                                                    "403 role, 404 unknown zone, 422 invalid request")
+    reason: Optional[str] = Field(None, description="Not allowed: why")
 
 
 EXAMPLES = {
@@ -103,18 +111,13 @@ def decide(command):
 
 
 # ---- API
-app = FastAPI(title="Command policy",
-              description="Decides whether a user may give a command and whether the command makes sense. "
-                          "Every route except /health needs a service token.")
-
-
-@app.get("/health")
-def health():
-    return {"status": "ok"}
+app = create_app(title="Command policy",
+                 description="Decides whether a user may give a command and whether the command makes sense. "
+                             "Every route except /health needs a service token (`python -m common.tokens <name>`).")
 
 
 @app.post("/check", dependencies=[Depends(require_service)])
-def check(command: Command = Body(openapi_examples=EXAMPLES)) -> dict:
+def check(command: Command = Body(openapi_examples=EXAMPLES)) -> Decision:
     """Allowed: {allowed: true, request} (schedule.add: zones without duplicates, start filled in).
     Not allowed: {allowed: false, status, reason}."""
     try:
@@ -124,4 +127,4 @@ def check(command: Command = Body(openapi_examples=EXAMPLES)) -> dict:
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=PORT)
+    run(app, PORT)

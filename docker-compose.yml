@@ -328,7 +328,6 @@ services:
       dockerfile: 3_business_logic/alert_rules/Dockerfile
     environment:
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
-      ZONES: "zone1,zone2,zone3"
     ports:
       - "5410:5410"
     healthcheck:

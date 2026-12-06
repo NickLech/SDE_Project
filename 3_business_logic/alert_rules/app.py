@@ -7,20 +7,18 @@ named like the dashboard's cards ("<place> #2").
   POST /rules/schedule   a schedule window was added or removed
   POST /rules/rain       the rain of each zone at two consecutive readings
 
-Env: ZONES, PORT, JWT_SECRET. API docs: http://localhost:5410/docs
+API docs: http://localhost:5410/docs
 """
-import os
-from datetime import datetime
+from datetime import datetime, time
 from typing import Literal, Optional
 
-import uvicorn
-from fastapi import Body, Depends, FastAPI
-from pydantic import BaseModel, Field
+from fastapi import Body, Depends
+from pydantic import BaseModel, Field, model_validator
 
 from common.auth import require_service
+from common.service import create_app, run
 
-PORT = int(os.environ.get("PORT", 5410))
-ZONES = os.environ.get("ZONES", "zone1,zone2,zone3").split(",")
+PORT = 5410
 MODES = {"suspend": "⏸ Suspend", "irrigate": "💧 Irrigate"}
 
 
@@ -35,11 +33,21 @@ class Window(BaseModel):
     days: Optional[list[str]] = Field(None, description="weekly only: mon, tue...")
     note: Optional[str] = None
 
+    @model_validator(mode="after")
+    def _check(self):
+        parse = time.fromisoformat if self.repeat == "weekly" else datetime.fromisoformat
+        for value in (self.start, self.end):
+            try:
+                parse(value)
+            except ValueError:
+                raise ValueError(f"'{value}' is not a {'HH:MM' if self.repeat == 'weekly' else 'YYYY-MM-DDTHH:MM'}")
+        return self
+
 
 class Actor(BaseModel):
     email: str
     display_name: Optional[str] = None
-    role: str
+    role: Literal["viewer", "operator", "admin"]
 
 
 class ScheduleChange(BaseModel):
@@ -58,9 +66,14 @@ class RainChange(BaseModel):
     place: Optional[str] = Field(None, description="The field's place, to name the zones")
 
 
+class Messages(BaseModel):
+    messages: list[str] = Field(description="Plain text, the first line the title; none: nothing to tell")
+
+
 # ---- text
-def zones_text(zones, place):
-    if len(ZONES) > 1 and set(zones) >= set(ZONES):
+def zones_text(zones, place, every=()):
+    """The zones by name, or "all zones" when they are all of `every` (2 or more)."""
+    if len(every) > 1 and set(zones) >= set(every):
         return "all zones"
     return ", ".join(f"{place or 'Zone'} #{zone.removeprefix('zone')}" for zone in sorted(zones))
 
@@ -80,9 +93,9 @@ def when(window):
 
 
 # ---- API
-app = FastAPI(title="Alert rules",
-              description="Decides which changes are notified and writes the messages. Every route except "
-                          "/health needs a service token (`python -m common.tokens <name>`).")
+app = create_app(title="Alert rules",
+                 description="Decides which changes are notified and writes the messages. Every route except "
+                             "/health needs a service token (`python -m common.tokens <name>`).")
 service = [Depends(require_service)]
 
 SCHEDULE_EXAMPLE = {"added": {"summary": "Zone 2 paused until tomorrow 8:00", "value": {
@@ -94,13 +107,8 @@ RAIN_EXAMPLE = {"started": {"summary": "Rain on every zone", "value": {
     "mode": "auto", "description": "light rain", "place": "Trento"}}}
 
 
-@app.get("/health")
-def health():
-    return {"status": "ok"}
-
-
 @app.post("/rules/schedule", dependencies=service)
-def schedule_rule(change: ScheduleChange = Body(openapi_examples=SCHEDULE_EXAMPLE)):
+def schedule_rule(change: ScheduleChange = Body(openapi_examples=SCHEDULE_EXAMPLE)) -> Messages:
     """Every change of the schedule is notified: one message per group of windows with the
     same fields (one window per zone when added together)."""
     groups = {}
@@ -118,7 +126,7 @@ def schedule_rule(change: ScheduleChange = Body(openapi_examples=SCHEDULE_EXAMPL
 
 
 @app.post("/rules/rain", dependencies=service)
-def rain_rule(change: RainChange = Body(openapi_examples=RAIN_EXAMPLE)):
+def rain_rule(change: RainChange = Body(openapi_examples=RAIN_EXAMPLE)) -> Messages:
     """A zone that starts or stops raining is notified, with the cause: OpenWeather in auto,
     the forced rain mode otherwise. A zone missing from `before` (first reading) is not."""
     started = [zone for zone, on in change.after.items() if on and change.before.get(zone) is False]
@@ -127,10 +135,10 @@ def rain_rule(change: RainChange = Body(openapi_examples=RAIN_EXAMPLE)):
         cause = f"OpenWeather: {change.description}" if change.description else "OpenWeather"
     else:
         cause = f"Rain mode forced to {change.mode}"
-    messages = [f"{icon} Rain {what} · {zones_text(zones, change.place)}\n{cause}"
+    messages = [f"{icon} Rain {what} · {zones_text(zones, change.place, change.after)}\n{cause}"
                 for icon, what, zones in (("🌧", "started", started), ("☀️", "stopped", stopped)) if zones]
     return {"messages": messages}
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=PORT)
+    run(app, PORT)

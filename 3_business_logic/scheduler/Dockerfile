@@ -10,8 +10,7 @@ COPY 3_business_logic/scheduler/requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY common/ ./common/
-COPY 3_business_logic/scheduler/app.py ./
-COPY 3_business_logic/scheduler/components/ ./components/
+COPY 3_business_logic/scheduler/app.py 3_business_logic/scheduler/resolve.py ./
 RUN useradd --system --no-create-home scheduler
 USER scheduler
 
