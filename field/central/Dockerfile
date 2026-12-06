@@ -8,8 +8,8 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY app.py .
-RUN useradd --system --no-create-home sensor
-USER sensor
+RUN useradd --system --no-create-home central
+USER central
 
 EXPOSE 5000
 CMD ["python", "app.py"]

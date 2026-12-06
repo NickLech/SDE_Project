@@ -14,9 +14,7 @@ COPY field/sprinkler/app.py ./sprinkler/app.py
 COPY field/zone/supervisord.conf /etc/supervisord.conf
 
 RUN useradd --system --no-create-home sensor \
-    && useradd --system --no-create-home actuator \
-    && printf '#!/bin/sh\nexec supervisorctl -c /etc/supervisord.conf "$@"\n' > /usr/local/bin/zonectl \
-    && chmod +x /usr/local/bin/zonectl
+    && useradd --system --no-create-home actuator
 
 EXPOSE 5001 5002
 CMD ["supervisord", "-c", "/etc/supervisord.conf"]
