@@ -9,7 +9,7 @@ from components import clients
 
 
 async def check(action, user, request=None):
-    """Ask command_policy about `action` (schedule.read, schedule.add, schedule.delete) for the
+    """Ask command_policy about `action` (schedule.read, schedule.add, schedule.delete, rain.set) for the
     user, with the user's current role; returns the request as cleaned up by the policy."""
     decision = await clients.command_policy(action, user["role"], request or {})
     if not decision["allowed"]:

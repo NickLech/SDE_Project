@@ -21,5 +21,6 @@ def create_app(**kwargs):
 
 def run(app, port):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    logging.getLogger("httpx").setLevel(logging.WARNING)   # no line for every outgoing request
+    # No line for every outgoing request (the Telegram adapter's URLs would show the bot token)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     uvicorn.run(app, host="0.0.0.0", port=port)

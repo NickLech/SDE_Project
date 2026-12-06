@@ -1,5 +1,5 @@
 """Field insight (process-centric): records the field over time and gives it back, and
-tells the weather of any place.
+tells the weather and the forecast of any place.
 
 Every SAMPLE_S seconds it reads what the central node reports on every zone (through the
 field adapter) and stores one sample per zone in the history service. The user interfaces
@@ -8,6 +8,7 @@ field adapter) and stores one sample per zone in the history service. The user i
   GET /history   every sample of a period, as recorded (by default the last 6 hours)
   GET /weather   the current weather of a city, or of the field's place (weather adapter):
                  each user picks the city the dashboard shows them
+  GET /forecast  the 3-hourly forecast of a city, or of the field's place (weather adapter)
 
 Any signed-in user may ask (checked with identity). Times are Europe/Rome: the query takes
 'YYYY-MM-DDTHH:MM', the answers give 'YYYY-MM-DDTHH:MM:SS'.
@@ -158,15 +159,28 @@ async def history(zone: Zone,
             "samples": samples}
 
 
+City = Query(None, min_length=1, max_length=100,
+             description="A city, optionally with the country: Paris or Paris,FR. Default: the field's place")
+
+
 @app.get("/weather", dependencies=[Depends(signed_in)])
-async def weather(city: Optional[str] = Query(None, min_length=1, max_length=100,
-                                              description="A city, optionally with the country: Paris or Paris,FR. "
-                                                          "Default: the field's place")):
+async def weather(city: Optional[str] = City):
     """The current weather (OpenWeather) of a city, or of the field's own place: {raining,
     description, temperature (degC), humidity (% RH), wind_speed (m/s), location, lat, lon,
     updated_at}; 404 if the city is unknown. The field's sensors and rain follow its own place
     whatever city a user looks at."""
-    return await _call("GET", f"{WEATHER_ADAPTER_URL}/weather", params={"city": city} if city else None)
+    reading = await _call("GET", f"{WEATHER_ADAPTER_URL}/weather", params={"city": city} if city else None)
+    return reading | {"updated_at": to_rome(reading["updated_at"])}
+
+
+@app.get("/forecast", dependencies=[Depends(signed_in)])
+async def forecast(city: Optional[str] = City,
+                   hours: int = Query(24, ge=3, le=120, description="How far ahead, in hours (steps of 3 h)")):
+    """The forecast (OpenWeather) every 3 hours of a city, or of the field's own place: {location,
+    lat, lon, steps: [{time (YYYY-MM-DDTHH:MM), raining, description, temperature, humidity,
+    wind_speed, rain_probability (%)}]}; 404 if the city is unknown."""
+    params = {"hours": hours} | ({"city": city} if city else {})
+    return await _call("GET", f"{WEATHER_ADAPTER_URL}/forecast", params=params)
 
 
 if __name__ == "__main__":

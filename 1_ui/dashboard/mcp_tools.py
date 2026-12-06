@@ -7,16 +7,14 @@ Only these @tool functions are exposed over MCP (see app.py). Dash turns their t
 into the tool's JSON schema (Literal -> enum) and their docstring into its description,
 so both are written for the LLM. Every tool acts as its caller, identified
 by the MCP client's Bearer token or by the browser's session cookie: irrigation_control
-checks the caller's role for the schedule, field_insight that the caller is signed in for
-the history and the weather, identity that the caller is an admin for the users, and
-set_rain_mode checks it here with current_user(): the role identity has now, not the one
-written in the token at sign-in.
+checks the caller's role for the schedule and the rain mode, field_insight that the caller
+is signed in for the history and the weather, identity that the caller is an admin for the
+users.
 
 A change of the schedule is then passed to the notification service, which tells every
 linked Telegram chat.
 """
 import base64
-import json
 import logging
 import threading
 import time
@@ -135,7 +133,7 @@ def get_field_status(zone: Optional[Zone] = None) -> dict:
         zone: only this zone. Default: every zone.
 
     Returns field_place (where the field is), central_reachable (false: no data), updated_at,
-    rain_mode (the dashboard's rain override) and, for each zone:
+    rain_mode (the rain override) and, for each zone:
       soil.median (%, the median of its sensors); sensors: each one's value (%) and suspect (far
       from the median); air: temperature (°C), humidity (% RH); vpd: kpa and band (low = too humid,
       optimal, stress = too dry); sprinkler.state and rain ("on"/"off"); schedule: mode (auto,
@@ -162,15 +160,9 @@ def set_rain_mode(mode: Literal["auto", "dry", "rain"]) -> dict:
 
     Returns the mode set.
     """
-    if not has_role("operator"):
-        raise core.ServiceError(f"requires role operator (you are {(current_user() or {}).get('role', 'nobody')})")
-    # The weather adapter reads field/rain/mode to know whether it controls the rain itself.
-    core.client.publish("field/rain/mode", json.dumps({"mode": mode}), qos=1, retain=True)
-    if mode != "auto":
-        state = json.dumps({"state": "on" if mode == "rain" else "off"})
-        for zone in core.ZONES:
-            core.client.publish(f"field/{zone}/rain/state", state, qos=1, retain=True)
-    return {"rain_mode": mode}
+    result = _irrigation_control("PUT", "/rain-mode", {"mode": mode})
+    core.rain_mode = result["rain_mode"]     # at once, not when the broker echoes it
+    return result
 
 
 @tool
@@ -183,9 +175,27 @@ def get_weather(city: Optional[Annotated[str, Field(min_length=1, max_length=100
               Default: the field's place (field_place of get_field_status).
 
     Returns temperature (°C), humidity (% RH), wind_speed (m/s), description, raining (true/false),
-    location (the place found), lat, lon and updated_at (UTC). An unknown city is an error.
+    location (the place found), lat, lon and updated_at (Europe/Rome). An unknown city is an error.
     """
     return _field_insight("/weather", {"city": city})
+
+
+@tool
+def get_weather_forecast(city: Optional[Annotated[str, Field(min_length=1, max_length=100)]] = None,
+                         hours: Annotated[int, Field(ge=3, le=120)] = 24) -> dict:
+    """Get the weather forecast (OpenWeather) every 3 hours, of a city or of the field's own place.
+    For the coming hours or days ("will it rain tomorrow?"); get_weather has the present.
+
+    Args:
+        city: a city name, optionally with the country code, e.g. "Trento" or "Paris,FR".
+              Default: the field's place (field_place of get_field_status).
+        hours: how far ahead, from 3 to 120 (5 days). Count from now: tomorrow evening needs about 48.
+
+    Returns location, lat, lon and steps, each with time (YYYY-MM-DDTHH:MM, Europe/Rome), description,
+    raining (true/false), rain_probability (%), temperature (°C), humidity (% RH) and wind_speed (m/s).
+    An unknown city is an error.
+    """
+    return _field_insight("/forecast", {"city": city, "hours": hours})
 
 
 # ---- field history (field_insight) --------------------------------------------------------

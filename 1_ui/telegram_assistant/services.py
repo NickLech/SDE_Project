@@ -82,9 +82,9 @@ def send(chat_id, text, buttons=None, html=False):
     return answer["message_id"]
 
 
-def send_photo(chat_id, image, caption=None):
+def send_photo(chat_id, image):
     """Send a picture (base64 PNG or JPEG). Best effort."""
-    status, answer = _post("/photos", {"chat_id": chat_id, "image": image, "caption": caption})
+    status, answer = _post("/photos", {"chat_id": chat_id, "image": image})
     if status != 200:
         log.warning("photo to %s not sent: %s %s", chat_id, status, str(answer)[:200])
 

@@ -1,5 +1,6 @@
 """Irrigation control (process-centric): schedules suspend/irrigate windows by composing
 identity, schedule, scheduler and field adapter, and keeps the field in the scheduled mode.
+It also sets the rain override of the field simulator (PUT /rain-mode).
 API docs: http://localhost:5600/docs"""
 import asyncio
 import logging
@@ -25,7 +26,8 @@ async def lifespan(_app):
 
 app = FastAPI(
     title="Irrigation control",
-    description="Schedules suspend/irrigate windows per zone and applies them to the field. Needs a user token "
+    description="Schedules suspend/irrigate windows per zone and applies them to the field, and sets the rain "
+                "override of the field simulator. Needs a user token "
                 "(the dashboard session); viewers can read, operators and admins can change. "
                 "Times are Europe/Rome, YYYY-MM-DDTHH:MM.",
     lifespan=lifespan,

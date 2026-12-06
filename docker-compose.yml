@@ -45,8 +45,8 @@ services:
       MQTT_HOST: broker
       ZONE: zone3
 
-  # ---- Weather adapter: real weather from OpenWeather. Publishes the field's weather and rain
-  # state for all zones, and serves the weather of any city. API: http://localhost:5510/docs ----
+  # ---- Weather adapter: real weather from OpenWeather. Publishes the field's weather, and serves
+  # the weather and forecast of any city. API: http://localhost:5510/docs ----
   weather_adapter:
     build:
       context: .
@@ -134,8 +134,6 @@ services:
       dockerfile: 5_adapters/field_adapter/Dockerfile
     environment:
       MQTT_HOST: broker
-      CENTRAL_URL: http://central:5000
-      ZONES: "zone1,zone2,zone3"
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
     ports:
       - "5500:5500"
@@ -392,8 +390,8 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # LLM adapter: the only service that talks to the language model (OpenAI- or Anthropic-
-  # compatible server, set in .env). Without LLM_BASE_URL it answers 503. API: http://localhost:5530/docs
+  # LLM adapter: the only service that talks to the language model (an OpenAI-compatible
+  # server, set in .env). Without LLM_BASE_URL /chat answers 503. Its settings: http://localhost:5530/config
   llm_adapter:
     build:
       context: .
@@ -401,10 +399,10 @@ services:
     environment:
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
-      LLM_API: ${LLM_API:-openai}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_TEMPERATURE: ${LLM_TEMPERATURE:-}
+      LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-}
     ports:
       - "5530:5530"
     healthcheck:

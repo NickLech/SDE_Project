@@ -13,6 +13,7 @@ Actions and their rules:
   schedule.add      operator or admin; known zones (duplicates removed); once: the window
                     must not be over already, its start defaults to now; weekly: a start time
   schedule.delete   operator or admin
+  rain.set          operator or admin (the rain override of the field simulator)
 
 Env: ZONES, PORT, JWT_SECRET. API docs: http://localhost:5420/docs
 """
@@ -29,7 +30,8 @@ from common.tokens import RANK
 
 PORT = int(os.environ.get("PORT", 5420))
 ZONES = [z.strip() for z in os.environ.get("ZONES", "zone1,zone2,zone3").split(",") if z.strip()]
-MIN_ROLE = {"schedule.read": "viewer", "schedule.add": "operator", "schedule.delete": "operator"}
+MIN_ROLE = {"schedule.read": "viewer", "schedule.add": "operator", "schedule.delete": "operator",
+            "rain.set": "operator"}
 
 
 class Denied(Exception):
@@ -39,7 +41,7 @@ class Denied(Exception):
 
 
 class Command(BaseModel):
-    action: Literal["schedule.read", "schedule.add", "schedule.delete"]
+    action: Literal["schedule.read", "schedule.add", "schedule.delete", "rain.set"]
     role: str = Field(description="The user's current role (identity): viewer, operator or admin")
     request: dict = Field(default_factory=dict, description="The command's fields: schedule.read {zone}; "
                                                             "schedule.add {zones, repeat, start, end, ...}")

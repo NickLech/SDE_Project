@@ -85,3 +85,19 @@ async def delete_schedule(window_id: int, token=Depends(user_token)):
     await clients.delete_window(window_id)
     modes, applied = await apply_modes()
     return {"deleted": window, "mode": modes.get(window["zone"]), "applied": applied}
+
+
+class RainModeIn(BaseModel):
+    mode: Literal["auto", "dry", "rain"] = Field(
+        description="auto: it rains when it really rains at the field; dry: no rain; rain: rain on every zone")
+
+
+@router.put("/rain-mode", tags=["rain"])
+async def set_rain_mode(body: RainModeIn, token=Depends(user_token)):
+    """Override the rain on every zone, a control of the field simulator (operator or admin).
+    It lasts until the mode is set back to auto.
+
+    1. identity  2. command policy  3. field adapter: publish the rain mode
+    """
+    await policy.check("rain.set", await clients.current_user(token))
+    return await clients.set_rain_mode(body.mode)

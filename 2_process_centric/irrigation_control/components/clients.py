@@ -66,10 +66,14 @@ async def scheduler(path, **params):
     return await _call("GET", f"{SCHEDULER_URL}/{path}", params={k: v for k, v in query.items() if v is not None})
 
 
-# ---- field adapter: the mode published to the field
+# ---- field adapter: the modes published to the field
 async def field_modes():
     return await _call("GET", f"{FIELD_ADAPTER_URL}/modes")
 
 
 async def set_field_mode(zone, mode, until):
     return await _call("PUT", f"{FIELD_ADAPTER_URL}/zones/{zone}/mode", json={"mode": mode, "until": until})
+
+
+async def set_rain_mode(mode):
+    return await _call("PUT", f"{FIELD_ADAPTER_URL}/rain-mode", json={"mode": mode})

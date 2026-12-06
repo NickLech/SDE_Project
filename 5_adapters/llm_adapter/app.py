@@ -1,53 +1,49 @@
 """LLM adapter: one chat API in front of the language model, so no other service knows
-where it runs or which protocol it speaks.
+where it runs.
 
-  POST /chat   the conversation so far and the tools the model may use: the model's answer,
-               its text and/or the tools it wants to call
+  POST /chat     the conversation so far and the tools the model may use: the model's answer,
+                 its text and/or the tools it wants to call (service token)
+  GET  /config   how the adapter is configured (no secrets)
 
-The model is reached at LLM_BASE_URL with the protocol LLM_API names:
-  openai      POST {LLM_BASE_URL}/chat/completions   (OpenAI-compatible servers)
-  anthropic   POST {LLM_BASE_URL}/messages           (Anthropic-compatible servers)
-LLM_MODEL picks the model; left empty, the first one GET {LLM_BASE_URL}/models lists is used
-(fine for a server that serves one model). LLM_API_KEY is sent if set (a local server needs none).
-LLM_TEMPERATURE, if set, is sent with every request (lower: steadier, more predictable answers).
-Without LLM_BASE_URL every route but /health answers 503.
+The model is reached at LLM_BASE_URL with the OpenAI protocol (POST {LLM_BASE_URL}/chat/completions),
+which local servers and most cloud APIs speak. LLM_MODEL picks the model; left empty, the first
+one GET {LLM_BASE_URL}/models lists is used (asked once: restart the adapter after changing the
+server's model). LLM_API_KEY is sent if set (a local server needs none). LLM_TEMPERATURE and
+LLM_REASONING_EFFORT (how hard a reasoning model thinks: e.g. none, low, high) are sent if set.
+Without LLM_BASE_URL, /chat answers 503.
 
-The conversation travels in one format, whatever the protocol:
+The conversation travels in one format:
   {"role": "user", "content": "text"}
   {"role": "assistant", "content": "text or null", "tool_calls": [{"id", "name", "arguments": {}}]}
   {"role": "tool", "tool_call_id": "...", "content": "the tool's result, as text"}
 
-Env: LLM_BASE_URL, LLM_API, LLM_MODEL, LLM_API_KEY, LLM_TEMPERATURE, LLM_MAX_TOKENS, LLM_TIMEOUT_S,
-PORT, JWT_SECRET. API docs: http://localhost:5530/docs
+API docs: http://localhost:5530/docs
 """
 import json
 import logging
 import os
 import time
 import uuid
-from contextlib import asynccontextmanager
 from typing import Literal, Optional
 
 import httpx
-import uvicorn
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from common.auth import require_service
+from common.service import create_app, run
 
-PORT = int(os.environ.get("PORT", 5530))
+PORT = 5530
+TIMEOUT_S = 300             # a local model can be slow
 BASE_URL = os.environ.get("LLM_BASE_URL", "").strip().rstrip("/")
-API = os.environ.get("LLM_API", "openai").strip().lower()
 MODEL = os.environ.get("LLM_MODEL", "").strip()
 API_KEY = os.environ.get("LLM_API_KEY", "").strip()
-TEMPERATURE = os.environ.get("LLM_TEMPERATURE", "").strip()   # empty: the server's default
-MAX_TOKENS = int(os.environ.get("LLM_MAX_TOKENS", 4096))      # the Anthropic protocol requires one
-TIMEOUT_S = float(os.environ.get("LLM_TIMEOUT_S", 300))       # a local model can be slow
-MODEL_CACHE_S = 60          # how long the model found at /models is used before asking again
+TEMPERATURE = os.environ.get("LLM_TEMPERATURE", "").strip()           # empty: the server's default
+EFFORT = os.environ.get("LLM_REASONING_EFFORT", "").strip().lower()   # empty: the server's default
 
 log = logging.getLogger("llm_adapter")
-client = httpx.AsyncClient(timeout=TIMEOUT_S)
-found = {"model": None, "at": 0.0}     # the model /models gave, when LLM_MODEL is empty
+client = httpx.AsyncClient(timeout=TIMEOUT_S, headers={"Authorization": f"Bearer {API_KEY}"} if API_KEY else {})
+found = None                # the model /models gave, when LLM_MODEL is empty
 
 
 # ---- the conversation, in our format
@@ -77,20 +73,20 @@ class Chat(BaseModel):
     tools: list[Tool] = Field(default_factory=list)
 
 
+class Answer(BaseModel):
+    text: Optional[str] = Field(description="The answer in words; null when it only calls tools")
+    tool_calls: list[ToolCall] = Field(description="The tools it wants called before answering")
+    model: str
+
+
 # ---- the model server
-def _headers():
-    if API == "anthropic":
-        return {"anthropic-version": "2023-06-01"} | ({"x-api-key": API_KEY} if API_KEY else {})
-    return {"Authorization": f"Bearer {API_KEY}"} if API_KEY else {}
-
-
 async def _request(method, path, body=None):
     if not BASE_URL:
         raise HTTPException(503, "no LLM is configured (LLM_BASE_URL is empty)")
     try:
-        resp = await client.request(method, f"{BASE_URL}{path}", json=body, headers=_headers())
+        resp = await client.request(method, f"{BASE_URL}{path}", json=body)
     except httpx.TimeoutException:
-        raise HTTPException(504, f"the LLM did not answer within {TIMEOUT_S:.0f} s")
+        raise HTTPException(504, f"the LLM did not answer within {TIMEOUT_S} s")
     except httpx.HTTPError as exc:
         raise HTTPException(502, f"LLM not reachable at {BASE_URL} ({type(exc).__name__})")
     if resp.status_code >= 400:
@@ -102,21 +98,20 @@ async def _request(method, path, body=None):
 
 
 async def model():
-    """LLM_MODEL, or else the first model the server lists (asked again every MODEL_CACHE_S)."""
+    """LLM_MODEL, or else the first model the server lists (asked once)."""
+    global found
     if MODEL:
         return MODEL
-    if found["model"] is None or time.monotonic() - found["at"] > MODEL_CACHE_S:
+    if found is None:
         models = (await _request("GET", "/models")).get("data") or []
         if not models:
             raise HTTPException(502, "the LLM server lists no model: set LLM_MODEL")
-        if found["model"] != models[0]["id"]:
-            log.info("model: %s (the first of %d listed)", models[0]["id"], len(models))
-        found.update(model=models[0]["id"], at=time.monotonic())
-    return found["model"]
+        found = models[0]["id"]
+        log.info("model: %s (the first of %d listed)", found, len(models))
+    return found
 
 
-# ---- OpenAI protocol
-def _to_openai(chat):
+def to_openai(chat):
     messages = [{"role": "system", "content": chat.system}] if chat.system else []
     for m in chat.messages:
         if m.role == "assistant" and m.tool_calls:
@@ -140,77 +135,37 @@ def _arguments(text):
     return value if isinstance(value, dict) else {"_invalid_json": text}
 
 
-def _from_openai(answer):
+def from_openai(answer):
     message = answer["choices"][0]["message"]
     calls = [{"id": c.get("id") or uuid.uuid4().hex[:12], "name": c["function"]["name"],
               "arguments": _arguments(c["function"].get("arguments"))} for c in message.get("tool_calls") or []]
     return message.get("content"), calls
 
 
-# ---- Anthropic protocol
-def _to_anthropic(chat):
-    messages = []
-    for m in chat.messages:
-        if m.role == "assistant":
-            blocks = ([{"type": "text", "text": m.content}] if m.content else []) + [
-                {"type": "tool_use", "id": c.id, "name": c.name, "input": c.arguments} for c in m.tool_calls or []]
-            role = "assistant"
-        elif m.role == "tool":      # tool results go back in a user message
-            blocks, role = [{"type": "tool_result", "tool_use_id": m.tool_call_id, "content": m.content or ""}], "user"
-        else:
-            blocks, role = [{"type": "text", "text": m.content or ""}], "user"
-        if messages and messages[-1]["role"] == role:       # the roles must alternate: merge
-            messages[-1]["content"] += blocks
-        else:
-            messages.append({"role": role, "content": blocks})
-    tools = [{"name": t.name, "description": t.description, "input_schema": t.parameters} for t in chat.tools]
-    return {"max_tokens": MAX_TOKENS, "messages": messages,
-            **({"system": chat.system} if chat.system else {}), **({"tools": tools} if tools else {})}
-
-
-def _from_anthropic(answer):
-    blocks = answer.get("content") or []
-    text = "".join(b["text"] for b in blocks if b.get("type") == "text")
-    calls = [{"id": b["id"], "name": b["name"], "arguments": b.get("input") or {}}
-             for b in blocks if b.get("type") == "tool_use"]
-    return text, calls
-
-
-PROTOCOLS = {"openai": ("/chat/completions", _to_openai, _from_openai),
-             "anthropic": ("/messages", _to_anthropic, _from_anthropic)}
-
-
 # ---- API
-@asynccontextmanager
-async def lifespan(_app):
-    yield
-    await client.aclose()
+app = create_app(title="LLM adapter",
+                 description="One chat API (text + tool calls) in front of an OpenAI-compatible LLM server. "
+                             "/chat needs a service token (`python -m common.tokens <name>`).")
 
 
-app = FastAPI(title="LLM adapter",
-              description="One chat API (text + tool calls) in front of an OpenAI- or Anthropic-compatible LLM "
-                          "server. Every route except /health needs a service token.",
-              lifespan=lifespan)
-
-
-@app.get("/health")
-def health():
-    return {"status": "ok", "configured": bool(BASE_URL), "api": API, "base_url": BASE_URL or None,
-            "model": MODEL or found["model"], "temperature": float(TEMPERATURE) if TEMPERATURE else None}
+@app.get("/config")
+def get_config():
+    """How the adapter is configured. model is null until the first message when LLM_MODEL is empty."""
+    return {"configured": bool(BASE_URL), "base_url": BASE_URL or None, "model": MODEL or found,
+            "temperature": float(TEMPERATURE) if TEMPERATURE else None, "reasoning_effort": EFFORT or None}
 
 
 @app.post("/chat", dependencies=[Depends(require_service)])
-async def chat(body: Chat):
-    """Ask the model for its next step. Returns {text, tool_calls, model}: tool_calls (each
-    {id, name, arguments}) are the tools it wants to call before answering; when it has none,
-    text is its answer."""
-    path, to_protocol, from_protocol = PROTOCOLS[API]
+async def chat(body: Chat) -> Answer:
+    """Ask the model for its next step: the tools it wants to call before answering or, when
+    it has none, its answer."""
     name = await model()
     started = time.monotonic()
-    options = {"temperature": float(TEMPERATURE)} if TEMPERATURE else {}
-    answer = await _request("POST", path, {"model": name, **options, **to_protocol(body)})
+    options = ({"temperature": float(TEMPERATURE)} if TEMPERATURE else {}) | (
+        {"reasoning_effort": EFFORT} if EFFORT else {})
+    answer = await _request("POST", "/chat/completions", {"model": name, **options, **to_openai(body)})
     try:
-        text, calls = from_protocol(answer)
+        text, calls = from_openai(answer)
     except (KeyError, IndexError, TypeError) as exc:
         raise HTTPException(502, f"unexpected LLM answer ({type(exc).__name__}: {exc}): {json.dumps(answer)[:300]}")
     log.info("%s: %d message(s), %d tool(s) -> %s in %.1f s", name, len(body.messages), len(body.tools),
@@ -219,12 +174,6 @@ async def chat(body: Chat):
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-    if API not in PROTOCOLS:
-        raise SystemExit(f"LLM_API must be one of {', '.join(PROTOCOLS)}, not '{API}'")
     if not BASE_URL:
         log.warning("LLM_BASE_URL is empty: the assistant cannot answer")
-    else:
-        log.info("LLM: %s protocol at %s, model %s", API, BASE_URL, MODEL or "(the first one listed)")
-    uvicorn.run(app, host="0.0.0.0", port=PORT)
+    run(app, PORT)
