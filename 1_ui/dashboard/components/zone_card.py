@@ -2,8 +2,8 @@ import dash_mantine_components as dmc
 from dash import html
 from dash_iconify import DashIconify
 
-from core import RADIUS, SHADOW, lock, water_s
-from viewmodel import MODES, air_text, chart_series, decision_info, schedule_info, sprinkler_state, spread_text, vpd_text
+from core import RADIUS, SHADOW
+from viewmodel import MODES, air_text, chart_series, decision_info, schedule_info, spread_text, vpd_text
 
 DECISION_ICONS = {
     "Irrigating": "tabler:droplets",
@@ -40,21 +40,18 @@ def zone_card(zone):
             dmc.Stack(gap="xs", children=[
                 dmc.Group(justify="space-between", wrap="nowrap", children=[
                     dmc.Group(id={"type": "zone-title", "zone": zone}, children=zone_title(zone, None)),
-                    dmc.Group(gap="xs", wrap="nowrap", children=[
-                        _sprinkler_badge({}, id={"type": "zone-sprinkler", "zone": zone}),
-                        _expand_button(zone),
-                    ]),
+                    _expand_button(zone),
                 ]),
                 dmc.Group(id={"type": "zone-hero", "zone": zone}, justify="space-between",
                           align="flex-end", children=zone_hero({})),
                 dmc.Space(h="xs"),
-                zone_chart({"type": "zone-chart", "zone": zone}, zone, 190),
+                zone_chart({"type": "zone-chart", "zone": zone}, 190),
                 dmc.Space(h="xs"),
                 dmc.Group(id={"type": "zone-decision", "zone": zone}, align="center",
                           gap="xs", wrap="nowrap", children=decision_row({})),
                 dmc.Space(h=5),
                 dmc.SimpleGrid(id={"type": "zone-facts", "zone": zone}, cols=1,
-                               spacing="sm", children=zone_facts(zone, {})),
+                               spacing="sm", children=zone_facts({})),
             ]),
         ],
     )
@@ -63,9 +60,9 @@ def zone_card(zone):
 def zone_title(zone, place, big=False):
     """Place name from OpenWeather, with the zone number as an indicator."""
     return dmc.Indicator(
-        dmc.Badge(place or "City", variant="light", color="gray", size="xl" if big else "lg",
-                  tt="none", fw=700,
-                  leftSection=DashIconify(icon="tabler:map-pin", width=16 if big else 14)),
+        dmc.Badge(place or "City", variant="light", color="gray", size="xl", tt="none", fw=700,
+                  h=40 if big else 34, fz="lg" if big else "md", px="md",
+                  leftSection=DashIconify(icon="tabler:map-pin", width=20 if big else 18)),
         inline=True, size=16, label=zone.replace("zone", ""),
     )
 
@@ -131,63 +128,30 @@ def decision_row(info, big=False):
     return row
 
 
-def zone_facts(zone, info, big=False):
-    with lock:
-        watered = water_s.get(zone, 0.0)
-    air = air_text(info)
+def zone_facts(info, big=False):
     return [
-        _fact("air", air, "tabler:temperature", big,
-              color="red" if "humidity missing" in air else None),
+        _fact("air", air_text(info), "tabler:temperature", big),
         _fact("VPD", vpd_text(info), "tabler:droplet", big),
         _fact("agreement", spread_text(info), "tabler:activity", big),
-        _fact("watered", _duration_text(watered), "tabler:history", big),
     ]
 
 
-def _fact(label, value, icon=None, big=False, color=None):
-    value_props = {"ta": "right"}
-    if color:
-        value_props["c"] = color
-
+def _fact(label, value, icon=None, big=False):
     return dmc.Paper(
         p="sm" if big else "xs", radius="md", bg="var(--mantine-color-gray-0)",
         children=dmc.Group(justify="space-between", wrap="nowrap", gap="xs", children=[
             dmc.Group(gap="xs", wrap="nowrap", align="center", children=[
-                *([DashIconify(icon=icon, width=20 if big else 16)] if icon else []),
-                dmc.Text(label, size="sm" if big else "xs", c="dimmed", fw=600, tt="uppercase"),
+                *([DashIconify(icon=icon, width=22 if big else 18)] if icon else []),
+                dmc.Text(label, size="md" if big else "sm", c="dimmed", fw=600, tt="uppercase"),
             ]),
-            dmc.Text(value, size="sm" if big else "xs", **value_props),
+            dmc.Text(value, size="md" if big else "sm", ta="right"),
         ]),
     )
 
 
-def _duration_text(seconds):
-    if seconds <= 0:
-        return "never"
-    hours, rest = divmod(int(seconds), 3600)
-    minutes, secs = divmod(rest, 60)
-    if hours:
-        return f"{hours:02d} h {minutes:02d} min {secs:02d} s"
-    return f"{minutes:02d} min {secs:02d} s"
-
-
-def modal_title(zone, info, place=None):
-    return [zone_title(zone, place, big=True), _sprinkler_badge(info, big=True)]
-
-
-def _sprinkler_badge(info, big=False, **props):
-    color, variant, pulse = sprinkler_state(info)
-    return dmc.Badge(
-        dmc.Group(gap=4, wrap="nowrap",
-                  children=[dmc.Text("SPRINKLER", size="sm" if big else "xs", fw=600)]),
-        color=color, variant=variant, size="xl" if big else "lg",
-        className="sp-pulse" if pulse else "", **props,
-    )
-
-
-def zone_chart(id_, zone, height):
+def zone_chart(id_, height):
     return dmc.CompositeChart(
-        id=id_, h=height, data=[], dataKey="t", series=chart_series(zone),
+        id=id_, h=height, data=[], dataKey="t", series=chart_series({}),
         curveType="natural", withDots=False, withLegend=False, unit="%",
         yAxisProps={"domain": [0, 100]}, referenceLines=[], referenceAreas=[],
         gridAxis="y",

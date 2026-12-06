@@ -19,7 +19,7 @@ def _icon(name, size=18):
 
 def history_button():
     """In the toolbar, next to Schedule."""
-    return dmc.Button("History", id="history-open", variant="light", color="indigo", radius=RADIUS,
+    return dmc.Button("History", id="history-open", variant="filled", color="indigo", radius=RADIUS,
                       size="compact-md", leftSection=_icon("chart-line"))
 
 
@@ -69,4 +69,4 @@ def history_modal():
 def _chart_title(title, shaded, color):
     """Title of a chart, with a badge in the colour of its shaded areas."""
     return dmc.Group(justify="space-between", children=[
-        dmc.Text(title, fw=700), dmc.Badge(shaded, color=color, variant="light", size="sm")])
+        dmc.Text(title, fw=700, size="sm"), dmc.Badge(shaded, color=color, variant="light", size="sm")])

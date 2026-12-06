@@ -1,5 +1,5 @@
-"""The dashboard's configuration and its links to the rest of the system: the MQTT
-client, the poller of the central node (with the history drawn by the charts) and
+"""The dashboard's configuration and its links to the rest of the system: the poller of
+the field (field_insight's /field, with the history drawn by the zone charts) and
 request_json() for the REST services."""
 import collections
 import json
@@ -10,101 +10,60 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-import paho.mqtt.client as mqtt
+from common import localtime
+from common.tokens import create_token
 
 log = logging.getLogger("dashboard")
 
 
-def _env(name, default, cast=str):
-    return cast(os.environ.get(name, default))
+def _url(name, default):
+    return os.environ.get(name, default).rstrip("/")
 
 
-def _env_list(name, default):
-    return [item.strip() for item in _env(name, default).split(",") if item.strip()]
+IDENTITY_URL = _url("IDENTITY_URL", "http://localhost:5200")                  # server to server
+IDENTITY_PUBLIC_URL = _url("IDENTITY_PUBLIC_URL", "http://localhost:5200")    # as seen by the browser
+IRRIGATION_CONTROL_URL = _url("IRRIGATION_CONTROL_URL", "http://localhost:5600")
+FIELD_INSIGHT_URL = _url("FIELD_INSIGHT_URL", "http://localhost:5800")
+LLM_ADAPTER_URL = _url("LLM_ADAPTER_URL", "http://localhost:5530")                # its /config, for the status
+TELEGRAM_BOT_USERNAME = os.environ.get("TELEGRAM_BOT_USERNAME", "").strip().lstrip("@")   # for "Open the bot"
+DEV_LOGIN = os.environ.get("DEV_LOGIN", "0") == "1"      # testing only: login by email, no Google
+ZONES = [z.strip() for z in os.environ.get("ZONES", "zone1,zone2,zone3").split(",") if z.strip()]
 
-
-MQTT_HOST = _env("MQTT_HOST", "localhost")
-MQTT_PORT = _env("MQTT_PORT", 1883, int)
-CENTRAL_URL = _env("CENTRAL_URL", "http://localhost:5100").rstrip("/")
-IRRIGATION_CONTROL_URL = _env("IRRIGATION_CONTROL_URL", "http://localhost:5600").rstrip("/")
-FIELD_INSIGHT_URL = _env("FIELD_INSIGHT_URL", "http://localhost:5800").rstrip("/")
-TELEGRAM_BOT_USERNAME = _env("TELEGRAM_BOT_USERNAME", "").strip().lstrip("@")     # for the "Open the bot" link
-IDENTITY_URL = _env("IDENTITY_URL", "http://localhost:5200").rstrip("/")                  # server to server
-IDENTITY_PUBLIC_URL = _env("IDENTITY_PUBLIC_URL", "http://localhost:5200").rstrip("/")    # as seen by the browser
+PORT = 8050
+COOKIE_SECURE = False       # True behind HTTPS
+SESSION_TTL_S = 3600        # the session cookie lasts as long as identity's token
 SERVICE_TIMEOUT_S = 10
-
-DEV_LOGIN = _env("DEV_LOGIN", "0") == "1"     # testing only: login by email, no Google
-COOKIE_SECURE = _env("COOKIE_SECURE", "0") == "1"
-SESSION_TTL_S = _env("JWT_TTL_S", 3600, int)
-
-ZONES = _env_list("ZONES", "zone1,zone2,zone3")
-SENSORS_PER_ZONE = _env("SENSORS_PER_ZONE", 3, int)
-
-HISTORY_N = _env("HISTORY_N", 150, int)
-REFRESH_MS = _env("REFRESH_MS", 1000, int)
-POLL_S = _env("POLL_S", 1, float)
-HTTP_TIMEOUT_S = _env("HTTP_TIMEOUT_S", 1.5, float)
-CENTRAL_STALE_S = _env("CENTRAL_STALE_S", 5, float)
-PORT = _env("PORT", 8050, int)
-
-RADIUS = _env("RADIUS", "xl")
-SHADOW = _env("SHADOW", "lg")      # of the zone cards and the toolbar boxes: xs, sm, md, lg, xl
-
-SENSOR_IDS = {
-    zone: [f"soil-{zone}-{i}" for i in range(1, SENSORS_PER_ZONE + 1)] for zone in ZONES
-}
-
+REFRESH_MS = 1000           # how often the page redraws
+POLL_S = 1                  # how often the field is read
+POLL_TIMEOUT_S = 1.5
+STALE_S = 5                 # older field data counts as unreachable
+HISTORY_N = 150             # points of the zone charts (one per poll)
+STATUS_S = 10               # how often the other services' status is asked (for every browser)
+RADIUS = "xl"               # of every surface
+SHADOW = "lg"               # of the zone cards and the toolbar boxes: xs, sm, md, lg, xl
 
 lock = threading.Lock()
-connected = threading.Event()
-
 history = collections.defaultdict(lambda: collections.deque(maxlen=HISTORY_N))
-water_s = collections.defaultdict(float)                # seconds of irrigation per zone
 
-_central_view = None        # latest answer of central's GET /zones
-_central_at = None          # when it arrived, on the monotonic clock
-_central_wall = None        # and on the UTC wall clock
-_last_sample_at = None
-rain_mode = "auto"          # retained on field/rain/mode: auto | dry | rain
-
-
-def _on_connect(client, userdata, flags, reason_code, properties):
-    log.info("connected to broker (%s)", reason_code)
-    client.subscribe("field/rain/mode", qos=1)
-    connected.set()
-
-
-def _on_message(client, userdata, msg):
-    global rain_mode
-    rain_mode = json.loads(msg.payload)["mode"]
-
-
-def _on_disconnect(client, userdata, disconnect_flags, reason_code, properties):
-    log.warning("disconnected from broker (%s)", reason_code)
-    connected.clear()
-
-
-client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="dashboard")
-client.on_connect = _on_connect
-client.on_disconnect = _on_disconnect
-client.on_message = _on_message
-client.reconnect_delay_set(1, 10)
+_field = None               # latest answer of field_insight's /field
+_field_at = None            # when it arrived, on the monotonic clock
+_field_wall = None          # and on the UTC wall clock
 
 
 class ServiceError(Exception):
     """A service refused the request; the message is meant for the user."""
 
 
-def request_json(method, url, body=None, params=None, token=None):
+def request_json(method, url, body=None, params=None, token=None, timeout=SERVICE_TIMEOUT_S):
     """Call a JSON REST API; an error answer raises ServiceError with its `detail`."""
     query = urllib.parse.urlencode({k: v for k, v in (params or {}).items() if v is not None})
     headers = {"Content-Type": "application/json"} | ({"Authorization": f"Bearer {token}"} if token else {})
     req = urllib.request.Request(url + (f"?{query}" if query else ""), method=method, headers=headers,
                                  data=None if body is None else json.dumps(body).encode())
     try:
-        with urllib.request.urlopen(req, timeout=SERVICE_TIMEOUT_S) as response:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
             return json.loads(response.read() or b"null")
     except urllib.error.HTTPError as exc:
         detail = json.loads(exc.read() or b"{}").get("detail")
@@ -114,78 +73,98 @@ def request_json(method, url, body=None, params=None, token=None):
 
 
 def _record_history(view):
-    global _last_sample_at
     now = time.time()
-    # Capped, so that a long gap (central unreachable) is not counted as watering time.
-    elapsed = 0.0 if _last_sample_at is None else min(now - _last_sample_at, 5.0)
-    _last_sample_at = now
-
-    for zone, info in (view.get("zones") or {}).items():
-        sensors = info.get("sensors") or {}
-        sprinkler_on = (info.get("sprinkler") or {}).get("state") == "on"
-        if sprinkler_on:
-            water_s[zone] += elapsed
+    for zone, info in view["zones"].items():
         history[zone].append({
             "t": now,
-            "median": (info.get("soil") or {}).get("median"),
-            "thr": (info.get("decision") or {}).get("soil_threshold"),
-            "on": sprinkler_on,
-            "s": {sid: reading.get("value") for sid, reading in sensors.items()
-                  if reading.get("state") == "online"},
+            "median": info["soil"]["median"],
+            "thr": info["decision"]["soil_threshold"],
+            "on": info["sprinkler"]["state"] == "on",
+            "s": {sid: reading["value"] for sid, reading in info["sensors"].items()},
         })
 
 
 def clear_history():
-    global _last_sample_at
     with lock:
         history.clear()
-        water_s.clear()
-        _last_sample_at = None
 
 
-def _poll_central():
-    global _central_view, _central_at, _central_wall
-    url = f"{CENTRAL_URL}/zones"
+def _poll_field():
+    """Every POLL_S seconds, read the field from field_insight with our service token (this
+    thread serves every browser, so it has no user)."""
+    global _field, _field_at, _field_wall
     unreachable = False
-
     while True:
         try:
-            with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT_S) as response:
-                view = json.load(response)
+            view = request_json("GET", f"{FIELD_INSIGHT_URL}/field", token=create_token("dashboard", "service", 60),
+                                timeout=POLL_TIMEOUT_S)
         except Exception as exc:
             if not unreachable:
                 unreachable = True
-                log.warning("cannot read %s: %s", url, exc)
+                log.warning("cannot read the field: %s", exc)
         else:
             if unreachable:
                 unreachable = False
-                log.info("central reachable again")
+                log.info("field readable again")
             with lock:
-                _central_view = view
-                _central_at = time.monotonic()
-                _central_wall = datetime.now(timezone.utc)
+                _field, _field_at, _field_wall = view, time.monotonic(), datetime.now(timezone.utc)
                 _record_history(view)
+        time.sleep(POLL_S)
 
-        time.sleep(max(0.05, POLL_S))
 
-
-def snapshot():
+def field():
+    """(the latest /field, or None if older than STALE_S; when it arrived, UTC)."""
     with lock:
-        view, at, wall = _central_view, _central_at, _central_wall
-    up = at is not None and time.monotonic() - at <= CENTRAL_STALE_S
-    return (view.get("zones", {}) if up else {}), up, wall
+        view, at, wall = _field, _field_at, _field_wall
+    up = at is not None and time.monotonic() - at <= STALE_S
+    return (view if up else None), wall
 
 
 def field_place():
-    """City name of the fixed field place (OpenWeather), or None while unknown."""
-    with lock:
-        view, at = _central_view, _central_at
-    if at is None or time.monotonic() - at > CENTRAL_STALE_S:
-        return None
+    """City name of the field's place (OpenWeather), or None while unknown."""
+    view, _ = field()
     return ((view or {}).get("field_weather") or {}).get("location")
 
 
+def rain_mode():
+    """The rain override: auto, dry or rain (auto while the field is unknown)."""
+    view, _ = field()
+    return (view or {}).get("rain_mode") or "auto"
+
+
+_status, _status_at = {}, None
+_status_lock = threading.Lock()
+
+
+def _get(url, token=None, params=None):
+    try:
+        return request_json("GET", url, params=params, token=token, timeout=3)
+    except (ServiceError, OSError, ValueError):
+        return None
+
+
+def services_status(token):
+    """For the status popover: {irrigation_control: reachable, weather_at: the field's weather
+    reading time, history: readable, sample_at: the latest sample (last 5 min), model: the LLM's}, {} until
+    first asked. Asked at most every STATUS_S seconds, with the token of the user who asks
+    (field_insight's /weather and /history need one); the answer is the same for everyone."""
+    global _status, _status_at
+    with _status_lock:
+        if _status_at is not None and time.monotonic() - _status_at < STATUS_S:
+            return _status
+        _status_at = time.monotonic()           # the others reuse the old answer meanwhile
+    since = localtime.fmt(localtime.now() - timedelta(minutes=5))
+    history = _get(f"{FIELD_INSIGHT_URL}/history", token, {"zone": ZONES[0], "from": since})
+    weather = _get(f"{FIELD_INSIGHT_URL}/weather", token)
+    status = {"irrigation_control": _get(f"{IRRIGATION_CONTROL_URL}/health") is not None,
+              "weather_at": (weather or {}).get("updated_at"),
+              "history": history is not None,
+              "sample_at": history["samples"][-1]["at"] if history and history["samples"] else None,
+              "model": (_get(f"{LLM_ADAPTER_URL}/config") or {}).get("model")}
+    with _status_lock:
+        _status = status
+    return status
+
+
 def start():
-    threading.Thread(target=_poll_central, daemon=True, name="central-poller").start()
-    client.connect_async(MQTT_HOST, MQTT_PORT, keepalive=30)
-    client.loop_start()
+    threading.Thread(target=_poll_field, daemon=True, name="field-poller").start()

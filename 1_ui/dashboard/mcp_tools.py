@@ -119,7 +119,7 @@ def get_field_status(zone: Optional[Zone] = None) -> dict:
     Args:
         zone: only this zone. Default: every zone.
 
-    Returns field_place (where the field is), central_reachable (false: no data), updated_at,
+    Returns field_place (where the field is), field_reachable (false: no data), updated_at,
     rain_mode (the rain override) and, for each zone:
       soil.median (%, the median of its sensors); sensors: each one's value (%) and suspect (far
       from the median); air: temperature (°C), humidity (% RH); vpd: kpa and band (low = too humid,
@@ -127,13 +127,14 @@ def get_field_status(zone: Optional[Zone] = None) -> dict:
       suspend, irrigate) and until; decision: the central node's last action, reason and
       soil_threshold (in auto, the zone is watered below it).
     """
-    zones, reachable, updated = core.snapshot()
+    view, updated = core.field()
+    zones = (view or {}).get("zones") or {}
     return {
         "updated_at": None if updated is None else updated.astimezone(localtime.TIMEZONE).strftime("%Y-%m-%dT%H:%M:%S"),
-        "central_reachable": reachable,
-        "rain_mode": core.rain_mode,
+        "field_reachable": view is not None,
+        "rain_mode": core.rain_mode(),
         "field_place": core.field_place(),
-        "zones": {name: view for name, view in zones.items() if zone in (None, name)},
+        "zones": {name: info for name, info in zones.items() if zone in (None, name)},
     }
 
 
@@ -147,9 +148,7 @@ def set_rain_mode(mode: Literal["auto", "dry", "rain"]) -> dict:
 
     Returns the mode set.
     """
-    result = _irrigation_control("PUT", "/rain-mode", {"mode": mode})
-    core.rain_mode = result["rain_mode"]     # at once, not when the broker echoes it
-    return result
+    return _irrigation_control("PUT", "/rain-mode", {"mode": mode})
 
 
 @tool
@@ -246,12 +245,10 @@ def get_history_chart(zone: Zone, start: str, end: Optional[str] = None) -> dict
     """
     history = field_history(zone, start, end)
     first, last = (datetime.fromisoformat(history[key]) for key in ("from", "to"))
-    period = f"{first:%a %-d %b} · {first:%H:%M} → {last:%H:%M}" if first.date() == last.date() \
-        else f"{first:%a %-d %b %H:%M} → {last:%a %-d %b %H:%M}"
     name = f"{core.field_place() or 'Zone'} #{zone.removeprefix('zone')}"
-    title = f"{name} · {period}"
+    title = f"{name} [{first:%A %-d %b, %H:%M} - {last:%A %-d %b, %H:%M}]"
     try:
-        image = charts.png(charts.history_figure(history, name, period))
+        image = charts.png(charts.history_figure(history, title))
     except Exception as exc:       # Kaleido or its Chrome missing or failing
         log.warning("chart not drawn: %s: %s", type(exc).__name__, exc)
         raise core.ServiceError(f"the chart could not be drawn ({type(exc).__name__})")

@@ -80,13 +80,13 @@ class Answer(BaseModel):
 
 
 # ---- the model server
-async def _request(method, path, body=None):
+async def _request(method, path, body=None, timeout=TIMEOUT_S):
     if not BASE_URL:
         raise HTTPException(503, "no LLM is configured (LLM_BASE_URL is empty)")
     try:
-        resp = await client.request(method, f"{BASE_URL}{path}", json=body)
+        resp = await client.request(method, f"{BASE_URL}{path}", json=body, timeout=timeout)
     except httpx.TimeoutException:
-        raise HTTPException(504, f"the LLM did not answer within {TIMEOUT_S} s")
+        raise HTTPException(504, f"the LLM did not answer within {timeout} s")
     except httpx.HTTPError as exc:
         raise HTTPException(502, f"LLM not reachable at {BASE_URL} ({type(exc).__name__})")
     if resp.status_code >= 400:
@@ -103,7 +103,7 @@ async def model():
     if MODEL:
         return MODEL
     if found is None:
-        models = (await _request("GET", "/models")).get("data") or []
+        models = (await _request("GET", "/models", timeout=10)).get("data") or []
         if not models:
             raise HTTPException(502, "the LLM server lists no model: set LLM_MODEL")
         found = models[0]["id"]
@@ -149,9 +149,16 @@ app = create_app(title="LLM adapter",
 
 
 @app.get("/config")
-def get_config():
-    """How the adapter is configured. model is null until the first message when LLM_MODEL is empty."""
-    return {"configured": bool(BASE_URL), "base_url": BASE_URL or None, "model": MODEL or found,
+async def get_config():
+    """How the adapter is configured. model: LLM_MODEL, or else the first model the server lists
+    (asked once); null if the server cannot be reached."""
+    name = MODEL or found
+    if not name and BASE_URL:
+        try:
+            name = await model()
+        except HTTPException:
+            name = None
+    return {"configured": bool(BASE_URL), "base_url": BASE_URL or None, "model": name,
             "temperature": float(TEMPERATURE) if TEMPERATURE else None, "reasoning_effort": EFFORT or None}
 
 

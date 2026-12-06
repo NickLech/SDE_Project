@@ -77,24 +77,18 @@ services:
       context: .    # repo root: the image also needs ./common
       dockerfile: 1_ui/dashboard/Dockerfile
     environment:
-      MQTT_HOST: broker
       ZONES: "zone1,zone2,zone3"
-      SENSORS_PER_ZONE: "3"
-      CENTRAL_URL: http://central:5000  # source of all data (soil, VPD, decisions)
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       IDENTITY_URL: http://identity:5200                                  # server to server
       IDENTITY_PUBLIC_URL: ${IDENTITY_PUBLIC_URL:-http://localhost:5200}  # as seen by the browser
       DEV_LOGIN: ${DEV_LOGIN:-0}
       IRRIGATION_CONTROL_URL: http://irrigation_control:5600   # schedule modal + MCP schedule tools
-      FIELD_INSIGHT_URL: http://field_insight:5800             # history modal, weather + their MCP tools
+      FIELD_INSIGHT_URL: http://field_insight:5800             # the field now, history, weather + their MCP tools
+      LLM_ADAPTER_URL: http://llm_adapter:5530                 # its /config: the model, in the status popover
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}         # for the "Open the bot" link
     ports:
       - "8050:8050"
     depends_on:
-      broker:
-        condition: service_healthy
-      central:
-        condition: service_started
       identity:
         condition: service_healthy
       irrigation_control:
@@ -105,7 +99,7 @@ services:
 
   # Central node: fuses soil readings, reads the air sensors over HTTP, computes VPD
   # and the irrigation decision, following each zone's schedule mode (auto / suspend /
-  # irrigate, set through the field adapter). Serves GET /zones to the dashboard.
+  # irrigate, set through the field adapter). Serves GET /zones to the field adapter.
   central:
     build: ./field/central
     environment:

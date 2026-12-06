@@ -1,8 +1,8 @@
 dash>=4.5,<5
 dash-mantine-components
 dash-iconify
-paho-mqtt>=2.1,<3
 waitress>=3.0,<4
 PyJWT>=2.8,<3
 tzdata>=2024.1
 kaleido>=1.0,<2      # PNG of Plotly charts (needs the Chromium of the Dockerfile)
+pandas>=2,<3         # data of the Plotly Express chart

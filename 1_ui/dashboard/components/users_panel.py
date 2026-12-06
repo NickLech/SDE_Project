@@ -36,8 +36,6 @@ def users_modal():
             ]),
             dmc.Alert(id="users-alert", variant="light", radius=RADIUS, hide=True),
             dmc.Box(id="users-list"),
-            dmc.Text("Viewer: can only read. Operator: can also change the schedule and the rain mode. "
-                     "Admin: can also manage users. A deactivated user cannot sign in.", size="xs", c="dimmed"),
         ]),
     )
 

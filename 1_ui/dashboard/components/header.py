@@ -146,8 +146,8 @@ def status_rows(checks, last_update):
 def _check_row(label, ok, detail):
     return dmc.Group(justify="space-between", wrap="nowrap", gap="xs", children=[
         dmc.Group(gap=6, wrap="nowrap", children=[
-            dmc.Text("●", size="xs", c="green.6" if ok else "red.6"),
+            dmc.Text("●", size="xs", c="gray.5" if ok is None else "green.6" if ok else "red.6"),
             dmc.Text(label, size="sm"),
         ]),
-        dmc.Text(detail, size="xs", ta="right", c="dimmed" if ok else "red.7"),
+        dmc.Text(detail, size="xs", ta="right", c="red.7" if ok is False else "dimmed"),
     ])

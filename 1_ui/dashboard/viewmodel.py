@@ -2,7 +2,7 @@ import time
 from datetime import datetime, timedelta
 
 from common import localtime
-from core import SENSOR_IDS, history, lock
+from core import history, lock
 
 # Wording of the VPD bands reported by central.
 VPD_TEXT = {"low": "too humid", "ok": "ok", "optimal": "optimal", "stress": "too dry"}
@@ -11,32 +11,22 @@ VPD_TEXT = {"low": "too humid", "ok": "ok", "optimal": "optimal", "stress": "too
 MODES = {"auto": ("Auto", "gray.3"), "suspend": ("Suspend", "red.5"), "irrigate": ("Irrigate", "blue.5")}
 
 
+# A zone's view has every value once central has its first readings; until then it is empty.
 def air_text(info):
-    air = info.get("air") or {}
-    temperature, humidity = air.get("temperature"), air.get("humidity")
-    if temperature is None and humidity is None:
-        return "missing"
-    if temperature is None:
-        return f"{humidity:.0f}% RH, temp missing"
-    if humidity is None:
-        return f"{temperature:.1f}°C, humidity missing"
-    return f"{temperature:.1f}°C, {humidity:.0f}% RH"
+    air = info.get("air")
+    return f"{air['temperature']:.1f}°C, {air['humidity']:.0f}% RH" if air else "–"
 
 
 def vpd_text(info):
     vpd = info.get("vpd")
-    if not vpd or vpd.get("kpa") is None:
-        return "– (no air reading)"
-    band = vpd.get("band", "unknown")
-    return f"{vpd['kpa']:.2f} kPa ({VPD_TEXT.get(band, band)})"
+    return f"{vpd['kpa']:.2f} kPa ({VPD_TEXT[vpd['band']]})" if vpd else "–"
 
 
 def spread_text(info):
     sensors = (info.get("sensors") or {}).values()
-    readings = [s["value"] for s in sensors
-                if s.get("state") == "online" and s.get("value") is not None]
+    readings = [s["value"] for s in sensors]
     text = f"± {(max(readings) - min(readings)) / 2:.1f}%" if len(readings) > 1 else "–"
-    suspects = sum(1 for s in sensors if s.get("suspect"))
+    suspects = sum(1 for s in sensors if s["suspect"])
     return text + (f" ({suspects} suspect/s)" if suspects else " (no suspects)")
 
 
@@ -71,25 +61,19 @@ def schedule_info(info):
     return mode, f"Schedule: {MODES[mode][0].lower()}{when}"
 
 
-def sprinkler_state(info):
-    """Return (color, variant, pulse) of the SPRINKLER badge from the live valve state."""
-    if (info.get("sprinkler") or {}).get("state") == "on":
-        return "blue", "dot", True
-    return "gray", "dot", False
-
-
 # charts
-def chart_series(zone):
-    sensors = [{"name": f"s{i}", "color": "gray.5", "type": "line"}
-               for i in range(1, len(SENSOR_IDS[zone]) + 1)]
+def chart_series(names):
+    """The median, and a line per sensor (`names`: sensor id -> s1, s2...)."""
+    sensors = [{"name": name, "color": "gray.5", "type": "line"} for name in names.values()]
     return [{"name": "median", "color": "blue.6", "type": "area"}] + sensors
 
 
 def chart_props(zone):
+    """(data, series, reference lines, reference areas) of a zone's live chart."""
     with lock:
         points = list(history.get(zone, []))
 
-    names = {sid: f"s{i}" for i, sid in enumerate(SENSOR_IDS[zone], 1)}
+    names = {sid: f"s{i}" for i, sid in enumerate(sorted(points[-1]["s"]) if points else [], 1)}
     data, times = [], []
     for point in points:
         label = datetime.fromtimestamp(point["t"], localtime.TIMEZONE).strftime("%H:%M:%S")
@@ -100,7 +84,7 @@ def chart_props(zone):
 
     threshold = points[-1]["thr"] if points else None
     lines = [{"y": threshold, "color": "orange.6"}] if threshold is not None else []
-    return data, lines, bands(times, [point["on"] for point in points], "blue.1")[-6:]
+    return data, chart_series(names), lines, bands(times, [point["on"] for point in points], "blue.1")[-6:]
 
 
 def bands(times, flags, color):
@@ -147,48 +131,39 @@ def history_charts(history):
 
 
 # health status
-def health_checks(zone_ids, info, central_up, mqtt_up):
-    return [
-        ("Central (HTTP pull)", central_up, "connected" if central_up else "unreachable"),
-        ("Broker (MQTT subscribe)", mqtt_up, "connected" if mqtt_up else "disconnected"),
-        _soil_check(zone_ids, info),
-        _zone_check("Temperature (HTTP pull)", zone_ids, info, _has_air("temperature")),
-        _zone_check("Humidity (HTTP pull)", zone_ids, info, _has_air("humidity")),
-        _zone_check("Sprinklers (MQTT push)", zone_ids, info, _sprinkler_reports),
-        _zone_check("Rain (MQTT push)", zone_ids, info, _rain_reports),
+WEATHER_STALE_S = 20 * 60   # the weather adapter reads OpenWeather every 10 min
+SAMPLE_STALE_S = 30         # field_insight records a sample every 10 s
+
+
+def _ago(text):
+    """Seconds since a Rome time 'YYYY-MM-DDTHH:MM:SS'."""
+    return (datetime.now(localtime.TIMEZONE).replace(tzinfo=None) - datetime.fromisoformat(text)).total_seconds()
+
+
+def _since(seconds):
+    return f"{seconds:.0f} s ago" if seconds < 90 else f"{seconds / 60:.0f} min ago"
+
+
+def health_checks(zone_ids, info, field_up, services):
+    """(label, ok, detail) rows of the status popover; ok None: neutral (grey, or not asked yet)."""
+    missing = [zone for zone in zone_ids if not info(zone).get("soil")]
+    rows = [
+        ("Field insight", field_up, "connected" if field_up else "unreachable"),
+        ("Zones reporting", not missing,
+         f"{len(zone_ids) - len(missing)} of {len(zone_ids)}" + (f" [{', '.join(missing)}]" if missing else "")),
     ]
-
-
-def _has_air(key):
-    return lambda info: (info.get("air") or {}).get(key) is not None
-
-
-def _sprinkler_reports(info):
-    return (info.get("sprinkler") or {}).get("state") in ("on", "off")
-
-
-def _rain_reports(info):
-    return info.get("rain") in ("on", "off")
-
-
-def _soil_online(info):
-    return sum(1 for s in (info.get("sensors") or {}).values() if s.get("state") == "online")
-
-
-def _soil_check(zone_ids, info):
-    online = {zone: _soil_online(info(zone)) for zone in zone_ids}
-    total = sum(len(SENSOR_IDS[zone]) for zone in zone_ids)
-    degraded = [f"{zone} {online[zone]}/{len(SENSOR_IDS[zone])}" for zone in zone_ids
-                if online[zone] < len(SENSOR_IDS[zone])]
-    detail = f"{sum(online.values())} of {total} online"
-    if degraded:
-        detail += f" [{', '.join(degraded)}]"
-    return "Soil sensors (MQTT push)", not degraded, detail
-
-
-def _zone_check(label, zone_ids, info, is_ok):
-    down = [zone for zone in zone_ids if not is_ok(info(zone))]
-    detail = f"{len(zone_ids) - len(down)} of {len(zone_ids)} online"
-    if down:
-        detail += f" [{', '.join(down)}]"
-    return label, not down, detail
+    if not services:
+        return rows + [(label, None, "checking…") for label in
+                       ("Irrigation control", "Weather (OpenWeather)", "History recording", "AI assistant")]
+    weather, sample = services["weather_at"], services["sample_at"]
+    weather_s, sample_s = (None if t is None else _ago(t) for t in (weather, sample))
+    return rows + [
+        ("Irrigation control", services["irrigation_control"],
+         "connected" if services["irrigation_control"] else "unreachable"),
+        ("Weather (OpenWeather)", weather_s is not None and weather_s <= WEATHER_STALE_S,
+         "unavailable" if weather_s is None else f"updated {_since(weather_s)}"),
+        ("History recording", sample_s is not None and sample_s <= SAMPLE_STALE_S,
+         "unreachable" if not services["history"] else "no sample in 5 min" if sample_s is None
+         else f"last sample {_since(sample_s)}"),
+        ("AI assistant", None, services["model"] or "not connected"),
+    ]

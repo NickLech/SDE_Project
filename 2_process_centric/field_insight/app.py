@@ -1,16 +1,19 @@
-"""Field insight (process-centric): records the field over time and gives it back, and
-tells the weather and the forecast of any place.
+"""Field insight (process-centric): the field now and over time, and the weather and the
+forecast of any place.
 
 Every SAMPLE_S seconds it reads what the central node reports on every zone (through the
 field adapter) and stores one sample per zone in the history service. The user interfaces
 (dashboard, and through it the MCP assistant) then ask for the samples of one zone:
 
+  GET /field     the field now: each zone as the central node reports it, the field's weather
+                 and the rain mode (field adapter); the dashboard reads it every second
   GET /history   every sample of a period, as recorded (by default the last 6 hours)
   GET /weather   the current weather of a city, or of the field's place (weather adapter):
                  each user picks the city the dashboard shows them
   GET /forecast  the 3-hourly forecast of a city, or of the field's place (weather adapter)
 
-Any signed-in user may ask (checked with identity). Times are Europe/Rome: the query takes
+Any signed-in user may ask (checked with identity); /field also takes a service token (the
+dashboard's poller, which has no user). Times are Europe/Rome: the query takes
 'YYYY-MM-DDTHH:MM', the answers give 'YYYY-MM-DDTHH:MM:SS'.
 
 Env: IDENTITY_URL, HISTORY_URL, FIELD_ADAPTER_URL, WEATHER_ADAPTER_URL, ZONES (the zones that exist).
@@ -27,7 +30,7 @@ from typing import Literal, Optional
 from fastapi import Depends, HTTPException, Query
 
 from common import localtime
-from common.auth import user_token
+from common.auth import get_principal, user_token
 from common.calls import Calls
 from common.service import create_app, run
 
@@ -104,6 +107,11 @@ async def signed_in(token=Depends(user_token)):
     return await services.call("GET", f"{IDENTITY_URL}/users/me", token=token)
 
 
+async def signed_in_or_service(principal=Depends(get_principal), token=Depends(user_token)):
+    """A service (its token is enough), or any active user (checked with identity)."""
+    return principal if principal["role"] == "service" else await signed_in(token)
+
+
 @asynccontextmanager
 async def lifespan(_app):
     task = asyncio.create_task(record_loop())
@@ -113,9 +121,19 @@ async def lifespan(_app):
 
 
 app = create_app(title="Field insight",
-                 description="History of the field: every sample of a zone over a period; and the weather of "
-                             "any city. Needs a user token (any role). Times are Europe/Rome.",
+                 description="The field now and its history (every sample of a zone over a period); and the "
+                             "weather of any city. Needs a user token (any role); /field also a service token. "
+                             "Times are Europe/Rome.",
                  lifespan=lifespan)
+
+
+@app.get("/field", dependencies=[Depends(signed_in_or_service)])
+async def field():
+    """The field now: {zones, field_weather, rain_mode}. zones: each zone's view as the central node
+    reports it (soil median and sensors, air, vpd, sprinkler, rain, schedule mode, decision; see
+    docs/api/central-http.yaml), missing until central has its first readings; field_weather: the
+    weather at the field's place; rain_mode: auto, dry or rain."""
+    return await services.call("GET", f"{FIELD_ADAPTER_URL}/zones")
 
 
 @app.get("/history", dependencies=[Depends(signed_in)])

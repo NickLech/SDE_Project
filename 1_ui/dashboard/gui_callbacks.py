@@ -17,8 +17,8 @@ from components.login import ERRORS
 from components.schedule_panel import day_marks, day_props, day_timeline, day_title, day_windows
 from components.toolbar import RAIN_MODE_COLORS, weather_badge
 from components.users_panel import users_table
-from components.zone_card import decision_row, modal_title, weather_class, zone_facts, zone_hero, zone_name, zone_title
-from viewmodel import chart_props, chart_series, health_checks, history_charts, sprinkler_state
+from components.zone_card import decision_row, weather_class, zone_facts, zone_hero, zone_name, zone_title
+from viewmodel import chart_props, health_checks, history_charts
 
 
 def _zone_info(zones, zone):
@@ -33,11 +33,9 @@ def _can_edit():
 
 @callback(
     Output({"type": "zone-card", "zone": ALL}, "className"),
-    Output({"type": "zone-sprinkler", "zone": ALL}, "color"),
-    Output({"type": "zone-sprinkler", "zone": ALL}, "variant"),
-    Output({"type": "zone-sprinkler", "zone": ALL}, "className"),
     Output({"type": "zone-hero", "zone": ALL}, "children"),
     Output({"type": "zone-chart", "zone": ALL}, "data"),
+    Output({"type": "zone-chart", "zone": ALL}, "series"),
     Output({"type": "zone-chart", "zone": ALL}, "referenceLines"),
     Output({"type": "zone-chart", "zone": ALL}, "referenceAreas"),
     Output({"type": "zone-decision", "zone": ALL}, "children"),
@@ -56,18 +54,16 @@ def refresh(_n_intervals):
     rows = [_zone_row(zone, info(zone), status["field_place"]) for zone in zone_ids]
     per_zone = [list(column) for column in zip(*rows)]
 
-    checks = health_checks(zone_ids, info, status["central_reachable"], core.connected.is_set())
-    color = "red" if any(not ok for _, ok, _ in checks) else "green"
+    checks = health_checks(zone_ids, info, status["field_reachable"], core.services_status(mcp_tools.caller_token()))
+    color = "red" if any(ok is False for _, ok, _ in checks) else "green"
     last_update = status["updated_at"][11:] if status["updated_at"] else "--:--:--"
     return (*per_zone, color, status_rows(checks, last_update))
 
 
 def _zone_row(zone, info, place):
-    color, variant, pulse = sprinkler_state(info)
-    data, lines, areas = chart_props(zone)
+    data, series, lines, areas = chart_props(zone)
     return (
-        weather_class(info), color, variant, "sp-pulse" if pulse else "",
-        zone_hero(info), data, lines, areas, decision_row(info), zone_facts(zone, info),
+        weather_class(info), zone_hero(info), data, series, lines, areas, decision_row(info), zone_facts(info),
         zone_title(zone, place),
     )
 
@@ -146,10 +142,10 @@ def refresh_modal(_n_intervals, zone, opened):
         raise PreventUpdate
     status = mcp_tools.get_field_status(zone)
     info = _zone_info(status["zones"], zone)
-    data, lines, areas = chart_props(zone)
+    data, series, lines, areas = chart_props(zone)
     return (
-        modal_title(zone, info, status["field_place"]), zone_hero(info, big=True), data, chart_series(zone),
-        lines, areas, decision_row(info, big=True), zone_facts(zone, info, big=True),
+        zone_title(zone, status["field_place"], big=True), zone_hero(info, big=True), data, series,
+        lines, areas, decision_row(info, big=True), zone_facts(info, big=True),
         weather_class(info, "zone zone-modal"),
     )
 

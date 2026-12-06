@@ -215,7 +215,7 @@ body::before {
 .zone-modal.raining > .ground::after, .zone-modal.watering > .ground::after { background-size: 1040px 128px, 100% 100%; }
 .zone-modal.watering > .ground { background-size: 220px 128px; }
 
-/* active sprinkler badge */
+/* pulsing badge (irrigating) */
 .sp-pulse { animation: pulse 1.8s ease-in-out infinite; }
 @keyframes pulse {
   0%, 100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, .4); }

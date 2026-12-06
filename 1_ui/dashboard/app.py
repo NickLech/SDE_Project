@@ -3,10 +3,9 @@ and the MCP endpoint (/_mcp) for the AI assistant.
 
   gui_callbacks.py   what the browser shows (Dash callbacks)
   mcp_tools.py       what the dashboard can do: the assistant's tools, called by the GUI too
-  core.py            configuration, MQTT, the central poller and calls to the REST services
+  core.py            configuration, the field poller and calls to the REST services
 """
 import logging
-import os
 
 # dash-mantine-components v3 needs React 19, but Dash 4 still ships React 18.3.1 by default.
 from dash._dash_renderer import _set_react_version
@@ -67,7 +66,7 @@ def dashboard(can_edit):
         dmc.AppShell(header={"height": 72}, padding="md", children=[
             dmc.AppShellHeader(header(), zIndex=940),   # above the scrim (900), below the modal layer (950)
             dmc.AppShellMain(dmc.Container(size="xl", children=dmc.Stack(gap="md", children=[
-                toolbar(core.rain_mode, can_edit),
+                dmc.Box(toolbar(core.rain_mode(), can_edit), mt="md", mb="xs"),     # some air above and below
                 dmc.SimpleGrid(cols={"base": 1, "md": 2, "xl": 3}, children=zone_cards),
             ]))),
         ]),
@@ -138,12 +137,9 @@ import gui_callbacks  # noqa: E402,F401  (registers the GUI's callbacks)
 
 
 def main():
-    logging.basicConfig(
-        level=os.environ.get("LOG_LEVEL", "INFO"),
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     core.start()
-    log.info("serving on port %d, central at %s", core.PORT, core.CENTRAL_URL)
+    log.info("serving on port %d, field from %s", core.PORT, core.FIELD_INSIGHT_URL)
     serve(app.server, host="0.0.0.0", port=core.PORT, threads=16)
 
 

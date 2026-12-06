@@ -21,7 +21,7 @@ def _icon(name, size=18):
 
 def schedule_button():
     """In the toolbar, next to History."""
-    return dmc.Button("Schedule", id="schedule-open", variant="light", color="teal", radius=RADIUS,
+    return dmc.Button("Schedule", id="schedule-open", variant="filled", color="teal", radius=RADIUS,
                       size="compact-md", leftSection=_icon("calendar-time"))
 
 
