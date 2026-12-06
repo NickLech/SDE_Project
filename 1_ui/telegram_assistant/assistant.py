@@ -73,7 +73,7 @@ def on_message(chat_id, text):
         chat = chats[chat_id] = Chat()
     chat.last = time.time()
     if chat.pending:
-        _finish(chat_id, chat, "<b>Not confirmed.</b> You wrote another message.",
+        _finish(chat_id, chat, "Not confirmed. You wrote another message.",
                 "Not confirmed: the user wrote another message instead. Nothing was done.")
     while len(chat.messages) > HISTORY_MAX:     # drop whole exchanges, oldest first
         cut = next((i for i, m in enumerate(chat.messages) if i and m["role"] == "user"), len(chat.messages))
@@ -182,7 +182,7 @@ def _system(user, zones):
     - When greeted or asked who you are introduce yourself as PICO in one line, then ask the user a question to understand what they need.
     - Round numbers and always give units: 41%, 22.1 °C, 1.5 kPa, 08:00, 20 s, 3 min.
     - When something failed or is not allowed give a short answer in Bold, then blank line and explain the reason.
-    
+
     """
 
 
