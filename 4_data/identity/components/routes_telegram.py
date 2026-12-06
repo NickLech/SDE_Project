@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from common.auth import require_service
 from common.tokens import create_token
 from components.config import TELEGRAM_CODE_TTL_S, TELEGRAM_TOKEN_TTL_S
-from components.db import get_db, iso, log_event, now_iso, user_out
+from components.db import DB, iso, log_event, now_iso, user_out
 from components.deps import current_user
 
 router = APIRouter(tags=["telegram"])
@@ -25,7 +25,7 @@ service = [Depends(require_service)]
 
 # ---- the user, from the dashboard (any role)
 @router.post("/users/me/telegram", status_code=201)
-def new_link_code(ctx=Depends(current_user), db=Depends(get_db, scope="function")):
+def new_link_code(ctx=Depends(current_user), db=DB):
     """A one-time code to link a Telegram chat to the caller: send "/start <code>" to the bot
     before `expires_at` (UTC). It replaces the caller's previous code."""
     user_id = ctx["row"]["id"]
@@ -37,7 +37,7 @@ def new_link_code(ctx=Depends(current_user), db=Depends(get_db, scope="function"
 
 
 @router.delete("/users/me/telegram", status_code=204)
-def unlink_me(ctx=Depends(current_user), db=Depends(get_db, scope="function")):
+def unlink_me(ctx=Depends(current_user), db=DB):
     """Unlink the caller's Telegram chat: it receives nothing more."""
     row = ctx["row"]
     if row["telegram_chat_id"] is not None:
@@ -52,7 +52,7 @@ class Link(BaseModel):
 
 
 @router.post("/telegram/link", dependencies=service)
-def link(body: Link, db=Depends(get_db, scope="function")):
+def link(body: Link, db=DB):
     """Link the chat to the user of the code (404 if the code is unknown or expired). The code
     can be used once; the chat is taken away from any other user."""
     user = db.execute("SELECT users.* FROM telegram_codes JOIN users ON users.id = telegram_codes.user_id "
@@ -69,7 +69,7 @@ def link(body: Link, db=Depends(get_db, scope="function")):
 
 
 @router.get("/telegram/recipients", dependencies=service)
-def recipients(db=Depends(get_db, scope="function")):
+def recipients(db=DB):
     """Every active user with a linked chat: who receives the notifications."""
     rows = db.execute("SELECT * FROM users WHERE active = 1 AND telegram_chat_id IS NOT NULL ORDER BY id")
     return [{"id": r["id"], "email": r["email"], "display_name": r["display_name"], "role": r["role"],
@@ -77,7 +77,7 @@ def recipients(db=Depends(get_db, scope="function")):
 
 
 @router.post("/telegram/{chat_id}/token", dependencies=service)
-def chat_token(chat_id: int, db=Depends(get_db, scope="function")):
+def chat_token(chat_id: int, db=DB):
     """A token of the user linked to this chat, valid TELEGRAM_TOKEN_TTL_S seconds: the bot
     uses the dashboard with it, as that user and with that user's role. 404 if the chat is
     not linked, 403 if the account is not active. Returns {token, expires_at, user}."""
@@ -92,7 +92,7 @@ def chat_token(chat_id: int, db=Depends(get_db, scope="function")):
 
 
 @router.delete("/telegram/{chat_id}", dependencies=service)
-def unlink_chat(chat_id: int, db=Depends(get_db, scope="function")):
+def unlink_chat(chat_id: int, db=DB):
     """Unlink a chat (the user sent /stop to the bot); 404 if it is not linked. Returns its user."""
     user = db.execute("SELECT * FROM users WHERE telegram_chat_id = ?", (chat_id,)).fetchone()
     if user is None:

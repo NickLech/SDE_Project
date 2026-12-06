@@ -1,10 +1,10 @@
-"""Identity service: Google login, users/roles allowlist, JWT issuing and Telegram links."""
-import logging
-
-import uvicorn
-from fastapi import FastAPI
+"""Identity service (data layer): Google login, the users and their roles (the allowlist),
+session tokens and Telegram links (see schema.sql).
+API docs: http://localhost:5200/docs
+"""
 from starlette.middleware.sessions import SessionMiddleware
 
+from common.service import create_app, run
 from common.tokens import SECRET
 from components import config
 from components.db import init_db
@@ -12,9 +12,9 @@ from components.routes_auth import router as auth_router
 from components.routes_telegram import router as telegram_router
 from components.routes_users import router as users_router
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-
-app = FastAPI(title="Identity service")
+app = create_app(title="Identity service",
+                 description="Google login, users and roles, Telegram links. /users routes need a user token "
+                             "(most of them an admin's); /telegram routes a service token.")
 # Only holds the short-lived OAuth state/nonce during the Google redirect.
 app.add_middleware(SessionMiddleware, secret_key=SECRET, same_site="lax", https_only=config.COOKIE_SECURE,
                    max_age=600, session_cookie="oauth_state")
@@ -22,13 +22,6 @@ app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(telegram_router)
 
-
-@app.get("/health")
-def health():
-    return {"status": "ok"}
-
-
-init_db()
-
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=config.PORT)
+    init_db()
+    run(app, config.PORT)

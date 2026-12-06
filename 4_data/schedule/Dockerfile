@@ -11,7 +11,6 @@ RUN pip install -r requirements.txt
 
 COPY common/ ./common/
 COPY 4_data/schedule/app.py 4_data/schedule/schema.sql ./
-COPY 4_data/schedule/components/ ./components/
 RUN useradd --system --no-create-home schedule && mkdir /data && chown schedule /data
 USER schedule
 

@@ -2,27 +2,28 @@
 services call it, with a service token: field_insight writes the samples and reads them back.
 
 Times are UTC, ISO 8601: '2026-12-04T10:15:00Z' (a value without offset is taken as UTC).
-
-Env: PORT, DB_PATH, RETENTION_DAYS, JWT_SECRET. API docs: http://localhost:5700/docs
+Samples older than RETENTION_DAYS (env, default 30) are deleted.
+API docs: http://localhost:5700/docs
 """
 import json
 import os
-import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Literal, Optional
 
-import uvicorn
-from fastapi import Depends, FastAPI, Query
+from fastapi import Depends, Query
 from pydantic import AfterValidator, BaseModel, Field
 
+from common import db
 from common.auth import require_service
+from common.service import create_app, run
 
-PORT = int(os.environ.get("PORT", 5700))
-DB_PATH = os.environ.get("DB_PATH", "/data/history.db")
-RETENTION_DAYS = int(os.environ.get("RETENTION_DAYS", 30))
+PORT = 5700
+DB_PATH = "/data/history.db"
 SCHEMA = Path(__file__).resolve().parent / "schema.sql"
+RETENTION_DAYS = int(os.environ.get("RETENTION_DAYS", 30))
 UTC_FMT = "%Y-%m-%dT%H:%M:%SZ"
+DB = db.database(DB_PATH)
 
 
 def utc(value):
@@ -49,36 +50,19 @@ class Sample(BaseModel):
     sensors: dict[str, float] = Field(description="Each soil sensor's value, %")
 
 
-def db():
-    """FastAPI dependency: one connection per request, committed at the end. FastAPI may run
-    the dependency and the route in different worker threads, hence check_same_thread=False."""
-    conn = sqlite3.connect(DB_PATH, timeout=10, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    try:
-        yield conn
-        conn.commit()
-    finally:
-        conn.close()
-
-
 def sample_out(row):
     return {**dict(row), "sprinkler": bool(row["sprinkler"]), "rain": bool(row["rain"]),
             "sensors": json.loads(row["sensors"])}
 
 
-app = FastAPI(title="History service",
-              description="Samples of every zone over time. Every route except /health needs a service token "
-                          "(`python -m common.tokens <name>`). Times are UTC.")
+app = create_app(title="History service",
+                 description="Samples of every zone over time. Every route except /health needs a service token "
+                             "(`python -m common.tokens <name>`). Times are UTC.")
 service = [Depends(require_service)]
 
 
-@app.get("/health")
-def health():
-    return {"status": "ok"}
-
-
 @app.post("/samples", status_code=204, dependencies=service)
-def add_samples(samples: list[Sample], conn=Depends(db)):
+def add_samples(samples: list[Sample], conn=DB):
     """Store a batch of samples (one per zone, the same time). The samples of those zones older
     than RETENTION_DAYS are deleted in the same go."""
     conn.executemany(
@@ -86,6 +70,7 @@ def add_samples(samples: list[Sample], conn=Depends(db)):
         ":sprinkler, :rain, :mode, :reason, :sensors)",
         [s.model_dump() | {"sensors": json.dumps(s.sensors)} for s in samples])
     cutoff = (datetime.now(timezone.utc) - timedelta(days=RETENTION_DAYS)).strftime(UTC_FMT)
+    # per zone: the primary key (zone, at) makes each delete a range of the index, not a scan
     conn.executemany("DELETE FROM samples WHERE zone = ? AND at < ?", [(z, cutoff) for z in {s.zone for s in samples}])
 
 
@@ -93,7 +78,7 @@ def add_samples(samples: list[Sample], conn=Depends(db)):
 def get_samples(zone: str,
                 start: Optional[UtcTime] = Query(None, alias="from", description="Included, default the oldest"),
                 end: Optional[UtcTime] = Query(None, alias="to", description="Excluded, default the newest"),
-                conn=Depends(db)):
+                conn=DB):
     """The samples of a zone in [from, to), oldest first, e.g. from=2026-12-04T10:00:00Z."""
     sql, params = "SELECT * FROM samples WHERE zone = ?", [zone]
     if start:
@@ -104,7 +89,5 @@ def get_samples(zone: str,
 
 
 if __name__ == "__main__":
-    with sqlite3.connect(DB_PATH) as conn:
-        conn.execute("PRAGMA journal_mode = WAL")
-        conn.executescript(SCHEMA.read_text(encoding="utf-8"))
-    uvicorn.run(app, host="0.0.0.0", port=PORT)
+    db.init(DB_PATH, SCHEMA)
+    run(app, PORT)

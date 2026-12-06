@@ -1,17 +1,18 @@
-import datetime as dt
+import logging
+from datetime import datetime, timezone
 
 from authlib.integrations.starlette_client import OAuth
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
-from common.auth import require_service
-from common.tokens import COOKIE_NAME, create_token, decode_token
+from common.tokens import COOKIE_NAME, create_token
 from components import config
-from components.db import get_db, log_event, now_iso
+from components.db import DB, iso, log_event, now_iso
 from components.deps import current_user
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+log = logging.getLogger("identity.auth")
 
 oauth = OAuth()
 if config.GOOGLE_CLIENT_ID:
@@ -29,10 +30,15 @@ def _safe_next(value):
     return value if value and value.startswith("/") and not value.startswith("//") else "/"
 
 
-def _login_response(db, user, nxt):
-    token = create_token(user["id"], user["role"], config.JWT_TTL_S, email=user["email"])
+def _issue_token(db, user, detail=None):
+    """A session token of the user; the login is recorded."""
     db.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (now_iso(), user["id"]))
-    log_event(db, "login_ok", user["id"], user["email"])
+    log_event(db, "login_ok", user["id"], user["email"], detail)
+    return create_token(user["id"], user["role"], config.JWT_TTL_S, email=user["email"])
+
+
+def _login_response(db, user, nxt):
+    token = _issue_token(db, user)
     response = RedirectResponse(config.DASHBOARD_URL + nxt, status_code=302)
     response.set_cookie(COOKIE_NAME, token, max_age=config.JWT_TTL_S, httponly=True, samesite="lax",
                         secure=config.COOKIE_SECURE, path="/")
@@ -48,18 +54,19 @@ async def login(request: Request, next: str = "/"):
 
 
 def _denied(db, reason, error, user_id=None, email=None):
-    """Back to the dashboard login screen with a message (returning, not raising, lets get_db commit the log)."""
+    """Back to the dashboard login screen with a message (returning, not raising, lets DB commit the log)."""
     log_event(db, "login_denied", user_id, email, reason)
     return RedirectResponse(f"{config.DASHBOARD_URL}/login?error={error}", status_code=302)
 
 
 @router.get("/callback")
-async def callback(request: Request, db=Depends(get_db, scope="function")):
+async def callback(request: Request, db=DB):
     if not config.GOOGLE_CLIENT_ID:
         raise HTTPException(503, "Google login is not configured")
     try:
         token = await oauth.google.authorize_access_token(request)   # checks state, nonce and ID token signature
-    except Exception:
+    except Exception as exc:
+        log.warning("Google login failed: %s", exc)
         return RedirectResponse(f"{config.DASHBOARD_URL}/login?error=failed", status_code=302)
     info = token.get("userinfo") or {}
     email, sub = (info.get("email") or "").lower(), info.get("sub")
@@ -82,44 +89,22 @@ class DevLogin(BaseModel):
 
 
 @router.post("/dev-login")
-def dev_login(body: DevLogin, db=Depends(get_db, scope="function")):
+def dev_login(body: DevLogin, db=DB):
     """Testing only (DEV_LOGIN=1): log in as an allowlisted email without Google."""
     if not config.DEV_LOGIN:
         raise HTTPException(404, "not found")
     user = db.execute("SELECT * FROM users WHERE email = ?", (body.email.strip().lower(),)).fetchone()
     if user is None or not user["active"]:
         raise HTTPException(403, "this account is not allowed to access the system")
-    token = create_token(user["id"], user["role"], config.JWT_TTL_S, email=user["email"])
-    db.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (now_iso(), user["id"]))
-    log_event(db, "login_ok", user["id"], user["email"], "dev-login")
-    return {"token": token}
+    return {"token": _issue_token(db, user, "dev-login")}
 
 
 @router.post("/logout")
-def logout(ctx=Depends(current_user), db=Depends(get_db, scope="function")):
-    expires = dt.datetime.fromtimestamp(ctx["exp"], dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def logout(ctx=Depends(current_user), db=DB):
+    expires = iso(datetime.fromtimestamp(ctx["exp"], timezone.utc))
     db.execute("INSERT OR IGNORE INTO revoked_tokens (jti, expires_at) VALUES (?, ?)", (ctx["jti"], expires))
     db.execute("DELETE FROM revoked_tokens WHERE expires_at < ?", (now_iso(),))
     response = JSONResponse({"ok": True})
     response.delete_cookie(COOKIE_NAME, path="/")
     return response
 
-
-class VerifyBody(BaseModel):
-    token: str
-
-
-@router.post("/token/verify")
-def verify(body: VerifyBody, _=Depends(require_service), db=Depends(get_db, scope="function")):
-    try:
-        claims = decode_token(body.token)
-    except Exception:
-        return {"valid": False}
-    if db.execute("SELECT 1 FROM revoked_tokens WHERE jti = ?", (claims["jti"],)).fetchone():
-        return {"valid": False}
-    if claims["role"] == "service":
-        return {"valid": True, "service": claims["sub"]}
-    row = db.execute("SELECT * FROM users WHERE id = ?", (claims["sub"],)).fetchone()
-    if row is None or not row["active"]:
-        return {"valid": False}
-    return {"valid": True, "user": {"id": row["id"], "email": row["email"], "role": row["role"]}}

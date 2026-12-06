@@ -1,5 +1,4 @@
--- Identity service: SQLite schema.
--- Apply at startup with: PRAGMA foreign_keys = ON; then executescript(schema.sql).
+-- Identity service: SQLite schema, applied at startup (common.db.init, foreign keys on).
 -- All timestamps are UTC, ISO 8601 text (e.g. 2026-12-02T10:15:00Z).
 
 PRAGMA foreign_keys = ON;
@@ -26,7 +25,7 @@ CREATE TABLE IF NOT EXISTS users (
     created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     last_login_at      TEXT,
     telegram_chat_id   INTEGER               -- Telegram chat that receives the notifications, NULL if not linked
-);                                           -- (added by init_db to a database created before it)
+);
 
 -- One-time codes to link a Telegram chat: the user sends "/start <code>" to the bot.
 CREATE TABLE IF NOT EXISTS telegram_codes (
@@ -35,7 +34,7 @@ CREATE TABLE IF NOT EXISTS telegram_codes (
     expires_at  TEXT NOT NULL
 );
 
--- Optional: lets you revoke a token before it expires (check jti on each request).
+-- Tokens revoked by a logout before they expire (checked by jti on each request).
 CREATE TABLE IF NOT EXISTS revoked_tokens (
     jti         TEXT PRIMARY KEY,
     expires_at  TEXT NOT NULL                -- rows can be purged after this time

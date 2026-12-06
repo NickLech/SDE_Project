@@ -5,7 +5,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, field_validator
 
-from components.db import active_admins_except, get_db, log_event, user_out
+from components.db import DB, active_admins_except, log_event, user_out
 from components.deps import current_user, user_role
 
 router = APIRouter(tags=["users"])
@@ -46,8 +46,8 @@ def me(ctx=Depends(current_user)):
 
 
 @router.get("/users")
-def list_users(role: Optional[str] = None, active: Optional[bool] = None,
-               _=Depends(user_role("admin")), db=Depends(get_db, scope="function")):
+def list_users(role: Optional[Role] = None, active: Optional[bool] = None,
+               _=Depends(user_role("admin")), db=DB):
     sql, args = "SELECT * FROM users WHERE 1=1", []
     if role:
         sql += " AND role = ?"
@@ -59,7 +59,7 @@ def list_users(role: Optional[str] = None, active: Optional[bool] = None,
 
 
 @router.post("/users", status_code=201)
-def create_user(body: NewUser, ctx=Depends(user_role("admin")), db=Depends(get_db, scope="function")):
+def create_user(body: NewUser, ctx=Depends(user_role("admin")), db=DB):
     try:
         cur = db.execute("INSERT INTO users (email, role, display_name) VALUES (?, ?, ?)",
                          (body.email, body.role, body.display_name))
@@ -70,12 +70,12 @@ def create_user(body: NewUser, ctx=Depends(user_role("admin")), db=Depends(get_d
 
 
 @router.get("/users/{user_id}")
-def get_user(user_id: int, _=Depends(user_role("admin")), db=Depends(get_db, scope="function")):
+def get_user(user_id: int, _=Depends(user_role("admin")), db=DB):
     return user_out(_get(db, user_id))
 
 
 @router.patch("/users/{user_id}")
-def patch_user(user_id: int, body: UserPatch, ctx=Depends(user_role("admin")), db=Depends(get_db, scope="function")):
+def patch_user(user_id: int, body: UserPatch, ctx=Depends(user_role("admin")), db=DB):
     row = _get(db, user_id)
     new_role = body.role if body.role is not None else row["role"]
     new_active = body.active if body.active is not None else bool(row["active"])
@@ -92,7 +92,7 @@ def patch_user(user_id: int, body: UserPatch, ctx=Depends(user_role("admin")), d
 
 
 @router.delete("/users/{user_id}", status_code=204)
-def delete_user(user_id: int, ctx=Depends(user_role("admin")), db=Depends(get_db, scope="function")):
+def delete_user(user_id: int, ctx=Depends(user_role("admin")), db=DB):
     row = _get(db, user_id)
     if row["role"] == "admin" and row["active"] and active_admins_except(db, user_id) == 0:
         raise HTTPException(409, "cannot delete the last active admin")
