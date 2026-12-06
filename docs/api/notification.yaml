@@ -1,0 +1,140 @@
+openapi: 3.1.0
+info:
+  title: Notification
+  description: Sends the changes of the field (schedule, rain) to every linked Telegram chat. POST /notify/schedule
+    needs a service token (`python -m common.tokens <name>`).
+  version: '1.0'
+paths:
+  /health:
+    get:
+      summary: Health
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /notify/schedule:
+    post:
+      summary: Schedule Changed
+      description: 'Notify a change of the schedule, done already: irrigation_control calls it after every
+
+        window added or removed, so only real changes are told. It answers at once; the messages go
+
+        out in the background, to every linked chat (the author''s too).'
+      operationId: schedule_changed_notify_schedule_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleChange'
+        required: true
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+components:
+  schemas:
+    Author:
+      properties:
+        email:
+          type: string
+          title: Email
+        display_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Display Name
+        role:
+          type: string
+          enum:
+          - viewer
+          - operator
+          - admin
+          title: Role
+      type: object
+      required:
+      - email
+      - role
+      title: Author
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    ScheduleChange:
+      properties:
+        action:
+          type: string
+          enum:
+          - added
+          - deleted
+          title: Action
+        windows:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          minItems: 1
+          title: Windows
+          description: 'The windows as the schedule service gave them: added, one per zone; deleted, the one removed'
+        by:
+          $ref: '#/components/schemas/Author'
+          description: The user who made the change
+      type: object
+      required:
+      - action
+      - windows
+      - by
+      title: ScheduleChange
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      description: User or service JWT
+      scheme: bearer
+servers:
+- url: http://localhost:5900
+  description: Inside the compose network
+- url: http://localhost:5900
+  description: From the host

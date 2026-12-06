@@ -1,0 +1,304 @@
+openapi: 3.1.0
+info:
+  title: Alert rules
+  description: Decides which changes are notified and writes the messages. Every route except /health needs a service
+    token (`python -m common.tokens <name>`).
+  version: '1.0'
+paths:
+  /health:
+    get:
+      summary: Health
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /rules/schedule:
+    post:
+      summary: Schedule Rule
+      description: 'Every change of the schedule is notified: one message per group of windows with the
+
+        same fields (one window per zone when added together).'
+      operationId: schedule_rule_rules_schedule_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleChange'
+            examples:
+              added:
+                summary: Zone 2 paused until tomorrow 8:00
+                value:
+                  action: added
+                  place: Trento
+                  by:
+                    email: anna@example.com
+                    display_name: Anna
+                    role: operator
+                  windows:
+                  - zone: zone2
+                    mode: suspend
+                    repeat: once
+                    start: 2026-12-05T14:00
+                    end: 2026-12-06T08:00
+                    note: frost
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Messages'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /rules/rain:
+    post:
+      summary: Rain Rule
+      description: 'A zone that starts or stops raining is notified, with the cause: OpenWeather in auto,
+
+        the forced rain mode otherwise. A zone missing from `before` (first reading) is not.'
+      operationId: rain_rule_rules_rain_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RainChange'
+            examples:
+              started:
+                summary: Rain on every zone
+                value:
+                  before:
+                    zone1: false
+                    zone2: false
+                    zone3: false
+                  after:
+                    zone1: true
+                    zone2: true
+                    zone3: true
+                  mode: auto
+                  description: light rain
+                  place: Trento
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Messages'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+components:
+  schemas:
+    Actor:
+      properties:
+        email:
+          type: string
+          title: Email
+        display_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Display Name
+        role:
+          type: string
+          enum:
+          - viewer
+          - operator
+          - admin
+          title: Role
+      type: object
+      required:
+      - email
+      - role
+      title: Actor
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    Messages:
+      properties:
+        messages:
+          items:
+            type: string
+          type: array
+          title: Messages
+          description: 'Plain text: the title, a sentence, then "Label: value" lines; none: nothing to tell'
+      type: object
+      required:
+      - messages
+      title: Messages
+    RainChange:
+      properties:
+        before:
+          additionalProperties:
+            type: boolean
+          type: object
+          title: Before
+          description: Raining on each zone at the previous reading
+        after:
+          additionalProperties:
+            type: boolean
+          type: object
+          title: After
+          description: And at this one
+        mode:
+          anyOf:
+          - type: string
+            enum:
+            - auto
+            - dry
+            - rain
+          - type: 'null'
+          title: Mode
+          description: 'Rain mode: auto follows OpenWeather, dry and rain are forced from the dashboard'
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+          description: OpenWeather's conditions at the field, e.g. light rain
+        place:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Place
+          description: The field's place, to name the zones
+      type: object
+      required:
+      - before
+      - after
+      title: RainChange
+    ScheduleChange:
+      properties:
+        action:
+          type: string
+          enum:
+          - added
+          - deleted
+          title: Action
+        windows:
+          items:
+            $ref: '#/components/schemas/Window'
+          type: array
+          minItems: 1
+          title: Windows
+          description: 'added: one per zone, the same fields; deleted: one'
+        by:
+          $ref: '#/components/schemas/Actor'
+          description: Who made the change
+        place:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Place
+          description: The field's place, to name the zones
+      type: object
+      required:
+      - action
+      - windows
+      - by
+      title: ScheduleChange
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+    Window:
+      properties:
+        zone:
+          type: string
+          title: Zone
+        mode:
+          type: string
+          enum:
+          - suspend
+          - irrigate
+          title: Mode
+        repeat:
+          type: string
+          enum:
+          - once
+          - weekly
+          title: Repeat
+        start:
+          type: string
+          title: Start
+          description: 'once: YYYY-MM-DDTHH:MM; weekly: HH:MM'
+        end:
+          type: string
+          title: End
+          description: 'once: YYYY-MM-DDTHH:MM; weekly: HH:MM (before start = the next day)'
+        days:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Days
+          description: 'weekly only: mon, tue...'
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Note
+      type: object
+      required:
+      - zone
+      - mode
+      - repeat
+      - start
+      - end
+      title: Window
+      description: A schedule window, as the schedule service gives it.
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      description: User or service JWT
+      scheme: bearer
+servers:
+- url: http://localhost:5410
+  description: Inside the compose network
+- url: http://localhost:5410
+  description: From the host

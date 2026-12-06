@@ -1,0 +1,167 @@
+openapi: 3.1.0
+info:
+  title: Command policy
+  description: Decides whether a user may give a command and whether the command makes sense. Every route except
+    /health needs a service token (`python -m common.tokens <name>`).
+  version: '1.0'
+paths:
+  /health:
+    get:
+      summary: Health
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /check:
+    post:
+      summary: Check
+      description: 'Allowed: {allowed: true, request} (schedule.add: zones without duplicates, start filled in).
+
+        Not allowed: {allowed: false, status, reason}.'
+      operationId: check_check_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Command'
+            examples:
+              add:
+                summary: An operator pauses zone 2 until tomorrow at 8:00
+                value:
+                  action: schedule.add
+                  role: operator
+                  request:
+                    zones:
+                    - zone2
+                    - zone2
+                    mode: suspend
+                    repeat: once
+                    end: 2026-12-06T08:00
+              denied:
+                summary: A viewer tries to delete a window
+                value:
+                  action: schedule.delete
+                  role: viewer
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+components:
+  schemas:
+    Command:
+      properties:
+        action:
+          type: string
+          enum:
+          - schedule.read
+          - schedule.add
+          - schedule.delete
+          - rain.set
+          title: Action
+        role:
+          type: string
+          enum:
+          - viewer
+          - operator
+          - admin
+          title: Role
+          description: The user's current role (identity)
+        request:
+          additionalProperties: true
+          type: object
+          title: Request
+          description: 'The command''s fields: schedule.read {zone}; schedule.add {zones, repeat, start, end, ...}'
+      type: object
+      required:
+      - action
+      - role
+      title: Command
+    Decision:
+      properties:
+        allowed:
+          type: boolean
+          title: Allowed
+        request:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Request
+          description: 'Allowed: the request, cleaned up'
+        status:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Status
+          description: 'Not allowed: the HTTP error the caller should give, 403 role, 404 unknown zone, 422 invalid
+            request'
+        reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reason
+          description: 'Not allowed: why'
+      type: object
+      required:
+      - allowed
+      title: Decision
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      description: User or service JWT
+      scheme: bearer
+servers:
+- url: http://localhost:5420
+  description: Inside the compose network
+- url: http://localhost:5420
+  description: From the host

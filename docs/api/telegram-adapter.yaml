@@ -1,0 +1,342 @@
+openapi: 3.1.0
+info:
+  title: Telegram adapter
+  description: Sends messages to Telegram chats and reads what users send to the bot. Every route except /health
+    needs a service token (`python -m common.tokens <name>`).
+  version: '1.0'
+paths:
+  /health:
+    get:
+      summary: Health
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /messages:
+    post:
+      summary: Send Message
+      description: Send a text to a chat. Returns the id Telegram gave the message.
+      operationId: send_message_messages_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Message'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /messages/{chat_id}/{message_id}:
+    patch:
+      summary: Edit Message
+      description: 'Remove the buttons of a message and, if a text is given, replace its text (e.g. a
+
+        question answered with a button).'
+      operationId: edit_message_messages__chat_id___message_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: chat_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Chat Id
+      - name: message_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Message Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Edit'
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /photos:
+    post:
+      summary: Send Photo
+      description: Send a picture to a chat. Returns the id Telegram gave the message.
+      operationId: send_photo_photos_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Photo'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /chats/{chat_id}/typing:
+    post:
+      summary: Typing
+      description: Show "typing…" in the chat for about 5 seconds, or until the bot's next message.
+      operationId: typing_chats__chat_id__typing_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: chat_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Chat Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /profile:
+    put:
+      summary: Set Profile
+      description: Set the bot's descriptions (an empty one is removed).
+      operationId: set_profile_profile_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Profile'
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /updates:
+    get:
+      summary: Get Updates
+      description: 'What was sent to the bot since `offset`, oldest first, waiting up to `timeout` seconds
+
+        for something: [{update_id, chat_id, text, button}]. A message has its text (null if not
+
+        text) and button null; a press of a button sent with POST /messages has text null and
+
+        button {data, message_id} (the message it is under).'
+      operationId: get_updates_updates_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          description: 'The last update_id seen + 1: confirms them'
+          default: 0
+          title: Offset
+        description: 'The last update_id seen + 1: confirms them'
+      - name: timeout
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 0
+          description: Seconds to wait for one
+          default: 30
+          title: Timeout
+        description: Seconds to wait for one
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+components:
+  schemas:
+    Button:
+      properties:
+        text:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Text
+          description: What the button shows
+        data:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Data
+          description: What /updates returns when it is pressed
+      type: object
+      required:
+      - text
+      - data
+      title: Button
+    Edit:
+      properties:
+        text:
+          anyOf:
+          - type: string
+            maxLength: 4096
+            minLength: 1
+          - type: 'null'
+          title: Text
+          description: 'The new text; none: keep it'
+        html:
+          type: boolean
+          title: Html
+          description: 'true: the text uses Telegram''s HTML (<b>, <i>, <code>; < > & written &lt; &gt; &amp;);
+            false: plain text'
+          default: false
+      type: object
+      title: Edit
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    Message:
+      properties:
+        chat_id:
+          type: integer
+          title: Chat Id
+        text:
+          type: string
+          maxLength: 4096
+          minLength: 1
+          title: Text
+          description: The text (Telegram's limit is 4096 characters)
+        html:
+          type: boolean
+          title: Html
+          description: 'true: the text uses Telegram''s HTML (<b>, <i>, <code>; < > & written &lt; &gt; &amp;);
+            false: plain text'
+          default: false
+        buttons:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/Button'
+            type: array
+            maxItems: 4
+          - type: 'null'
+          title: Buttons
+          description: One row of buttons under the text
+      type: object
+      required:
+      - chat_id
+      - text
+      title: Message
+    Photo:
+      properties:
+        chat_id:
+          type: integer
+          title: Chat Id
+        image:
+          type: string
+          maxLength: 14000000
+          title: Image
+          description: The picture, PNG or JPEG, base64 (at most 10 MB)
+      type: object
+      required:
+      - chat_id
+      - image
+      title: Photo
+    Profile:
+      properties:
+        description:
+          type: string
+          maxLength: 512
+          title: Description
+          description: 'Shown in an empty chat with the bot, under "What can this bot do?"; empty: none'
+        short_description:
+          type: string
+          maxLength: 120
+          title: Short Description
+          description: 'Shown on the bot''s profile page; empty: none'
+      type: object
+      required:
+      - description
+      - short_description
+      title: Profile
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      description: User or service JWT
+      scheme: bearer
+servers:
+- url: http://localhost:5520
+  description: Inside the compose network
+- url: http://localhost:5520
+  description: From the host

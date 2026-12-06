@@ -1,0 +1,144 @@
+openapi: 3.1.0
+info:
+  title: Weather adapter
+  description: Current weather and forecast from OpenWeather, for the field's place or any city. Every route except
+    /health needs a service token (`python -m common.tokens <name>`).
+  version: '1.0'
+paths:
+  /health:
+    get:
+      summary: Health
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /weather:
+    get:
+      summary: Get Weather
+      description: 'Current weather: {raining, description, temperature (degC), humidity (% RH), wind_speed (m/s),
+
+        location, lat, lon, updated_at (UTC)}. 404 if the city is unknown, 503 before the field''s first reading.'
+      operationId: get_weather_weather_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: city
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            minLength: 1
+            maxLength: 100
+          - type: 'null'
+          description: 'A city, optionally with the country: Paris or Paris,FR. Default: the field''s place'
+          title: City
+        description: 'A city, optionally with the country: Paris or Paris,FR. Default: the field''s place'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /forecast:
+    get:
+      summary: Get Forecast
+      description: 'Forecast every 3 hours: {location, lat, lon, steps: [{time (YYYY-MM-DDTHH:MM, Europe/Rome),
+        raining,
+
+        description, temperature, humidity, wind_speed, rain_probability (%)}]}. 404 if the city is unknown.'
+      operationId: get_forecast_forecast_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: city
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            minLength: 1
+            maxLength: 100
+          - type: 'null'
+          description: 'A city, optionally with the country: Paris or Paris,FR. Default: the field''s place'
+          title: City
+        description: 'A city, optionally with the country: Paris or Paris,FR. Default: the field''s place'
+      - name: hours
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 120
+          minimum: 3
+          description: How far ahead, in hours (steps of 3 h)
+          default: 24
+          title: Hours
+        description: How far ahead, in hours (steps of 3 h)
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+components:
+  schemas:
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      description: User or service JWT
+      scheme: bearer
+servers:
+- url: http://weather_adapter:5510
+  description: Inside the compose network
+- url: http://localhost:5510
+  description: From the host

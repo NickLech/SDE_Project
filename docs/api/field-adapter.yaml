@@ -1,0 +1,259 @@
+openapi: 3.1.0
+info:
+  title: Field adapter
+  description: REST access to the IoT field. Every route except /health needs a service token (`python -m common.tokens
+    <name>`).
+  version: '1.0'
+paths:
+  /health:
+    get:
+      summary: Health
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /modes:
+    get:
+      summary: Get Modes
+      description: Current mode of every zone (auto if never set).
+      operationId: get_modes_modes_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  $ref: '#/components/schemas/Mode'
+                type: object
+                title: Response Get Modes Modes Get
+      security:
+      - HTTPBearer: []
+  /zones:
+    get:
+      summary: Get Zones
+      description: 'What the central node reports now (its GET /zones: field_weather and the view of each zone,
+        see
+
+        docs/api/central-http.yaml), plus rain_mode. A zone is missing until central has its first readings.'
+      operationId: get_zones_zones_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+      - HTTPBearer: []
+  /zones/{zone}/mode:
+    put:
+      summary: Set Mode
+      description: Set the irrigation mode of a zone, where the central node reads it.
+      operationId: set_mode_zones__zone__mode_put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: zone
+        in: path
+        required: true
+        schema:
+          enum:
+          - zone1
+          - zone2
+          - zone3
+          type: string
+          title: Zone
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Mode'
+            examples:
+              suspend:
+                summary: Suspend until tomorrow 8:00
+                value:
+                  mode: suspend
+                  until: 2026-12-04T08:00
+              auto:
+                summary: Back to auto
+                value:
+                  mode: auto
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ZoneMode'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /rain-mode:
+    put:
+      summary: Set Rain Mode
+      description: 'Override the rain on every zone (a control of the field simulator), or follow the real weather
+
+        again (auto). The rain state of every zone is published at once.'
+      operationId: set_rain_mode_rain_mode_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RainMode'
+            examples:
+              rain:
+                summary: Rain on every zone
+                value:
+                  mode: rain
+              auto:
+                summary: Follow the real weather again
+                value:
+                  mode: auto
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RainModeOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+components:
+  schemas:
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    Mode:
+      properties:
+        mode:
+          type: string
+          enum:
+          - auto
+          - suspend
+          - irrigate
+          title: Mode
+          description: 'auto: the central node decides; suspend: no irrigation; irrigate: sprinklers on for the
+            whole period'
+        until:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Until
+          description: When the mode ends, YYYY-MM-DDTHH:MM (Rome); shown, not enforced
+      type: object
+      required:
+      - mode
+      title: Mode
+    RainMode:
+      properties:
+        mode:
+          type: string
+          enum:
+          - auto
+          - dry
+          - rain
+          title: Mode
+          description: 'auto: it rains when it really rains at the field (weather adapter); dry: no rain; rain:
+            rain on every zone'
+      type: object
+      required:
+      - mode
+      title: RainMode
+    RainModeOut:
+      properties:
+        rain_mode:
+          type: string
+          enum:
+          - auto
+          - dry
+          - rain
+          title: Rain Mode
+      type: object
+      required:
+      - rain_mode
+      title: RainModeOut
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+    ZoneMode:
+      properties:
+        mode:
+          type: string
+          enum:
+          - auto
+          - suspend
+          - irrigate
+          title: Mode
+          description: 'auto: the central node decides; suspend: no irrigation; irrigate: sprinklers on for the
+            whole period'
+        until:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Until
+          description: When the mode ends, YYYY-MM-DDTHH:MM (Rome); shown, not enforced
+        zone:
+          type: string
+          enum:
+          - zone1
+          - zone2
+          - zone3
+          title: Zone
+      type: object
+      required:
+      - mode
+      - zone
+      title: ZoneMode
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      description: User or service JWT
+      scheme: bearer
+servers:
+- url: http://field_adapter:5500
+  description: Inside the compose network
+- url: http://localhost:5500
+  description: From the host

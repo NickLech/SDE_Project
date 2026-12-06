@@ -1,0 +1,94 @@
+asyncapi: 3.0.0
+info:
+  title: Soil-moisture sensor
+  version: "1.0"
+  description: |
+    Soil-moisture sensor of the simulated field (field/soil/app.py); each zone container runs
+    three of them, soil-<zone>-1..3. The central node reads them and takes their median.
+
+    Every 5 s the moisture drops by a random 0.35..0.75 and rises by 8 for each active source
+    (the zone's sprinkler and rain), within 10..85 %. It starts at a random 45..55 %.
+servers:
+  broker:
+    host: broker:1883
+    protocol: mqtt
+    description: The field's Mosquitto broker.
+channels:
+  reading:
+    address: field/{zone}/soil/{sensor_id}
+    parameters:
+      zone:
+        $ref: "#/components/parameters/zone"
+      sensor_id:
+        description: soil-<zone>-<index>, index 1..3.
+        examples: [soil-zone1-1]
+    messages:
+      reading:
+        $ref: "#/components/messages/reading"
+  sprinklerState:
+    address: field/{zone}/sprinkler/state
+    parameters:
+      zone:
+        $ref: "#/components/parameters/zone"
+    messages:
+      state:
+        $ref: "#/components/messages/state"
+  rainState:
+    address: field/{zone}/rain/state
+    parameters:
+      zone:
+        $ref: "#/components/parameters/zone"
+    messages:
+      state:
+        $ref: "#/components/messages/state"
+operations:
+  sendReading:
+    action: send
+    channel:
+      $ref: "#/channels/reading"
+    summary: The moisture, every 5 s (QoS 0).
+  receiveSprinklerState:
+    action: receive
+    channel:
+      $ref: "#/channels/sprinklerState"
+    summary: Whether the zone's sprinkler wets the soil (published by the sprinkler).
+  receiveRainState:
+    action: receive
+    channel:
+      $ref: "#/channels/rainState"
+    summary: Whether it rains on the zone (published by the field adapter - the real weather, or its rain override).
+components:
+  parameters:
+    zone:
+      enum: [zone1, zone2, zone3]
+      description: The zone of the container.
+  messages:
+    reading:
+      contentType: application/json
+      payload:
+        type: object
+        required: [value, unit]
+        properties:
+          value:
+            type: number
+            minimum: 10
+            maximum: 85
+            description: Soil moisture in percent, rounded to 2 decimals.
+          unit:
+            type: string
+            const: "%"
+      examples:
+        - name: reading
+          payload: {value: 52.3, unit: "%"}
+    state:
+      contentType: application/json
+      payload:
+        type: object
+        required: [state]
+        properties:
+          state:
+            type: string
+            enum: ["on", "off"]
+      examples:
+        - name: active
+          payload: {state: "on"}

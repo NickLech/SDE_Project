@@ -1,0 +1,229 @@
+openapi: 3.1.0
+info:
+  title: Field insight
+  description: The field now and its history (every sample of a zone over a period); and the weather of any city.
+    Needs a user token (any role); /field also a service token. Times are Europe/Rome.
+  version: '1.0'
+paths:
+  /health:
+    get:
+      summary: Health
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /field:
+    get:
+      summary: Field
+      description: 'The field now: {zones, field_weather, rain_mode}. zones: each zone''s view as the central node
+
+        reports it (soil median and sensors, air, vpd, sprinkler, rain, schedule mode, decision; see
+
+        docs/api/central-http.yaml), missing until central has its first readings; field_weather: the
+
+        weather at the field''s place; rain_mode: auto, dry or rain.'
+      operationId: field_field_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+      - HTTPBearer: []
+  /history:
+    get:
+      summary: History
+      description: 'Every sample of a zone in a period, oldest first, as recorded every `sample_s` seconds;
+
+        by default the last 6 hours. Each sample: `{at, soil, threshold, temperature, humidity, vpd, sprinkler,
+        rain,
+
+        mode, reason, sensors}`: soil (median of the sensors) and threshold (below it the zone is
+
+        watered) in %, temperature degC, humidity % RH, vpd kPa, sprinkler and rain on (true) or off,
+
+        the schedule mode, central''s decision reason and each soil sensor''s value. A missing sample
+
+        means the system was off.'
+      operationId: history_history_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: zone
+        in: query
+        required: true
+        schema:
+          enum:
+          - zone1
+          - zone2
+          - zone3
+          type: string
+          title: Zone
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: YYYY-MM-DDTHH:MM, default 6 hours before `to`
+          title: From
+        description: YYYY-MM-DDTHH:MM, default 6 hours before `to`
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: YYYY-MM-DDTHH:MM (excluded), default now
+          title: To
+        description: YYYY-MM-DDTHH:MM (excluded), default now
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /weather:
+    get:
+      summary: Weather
+      description: 'The current weather (OpenWeather) of a city, or of the field''s own place: {raining,
+
+        description, temperature (degC), humidity (% RH), wind_speed (m/s), location, lat, lon,
+
+        updated_at}; 404 if the city is unknown. The field''s sensors and rain follow its own place
+
+        whatever city a user looks at.'
+      operationId: weather_weather_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: city
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            minLength: 1
+            maxLength: 100
+          - type: 'null'
+          description: 'A city, optionally with the country: Paris or Paris,FR. Default: the field''s place'
+          title: City
+        description: 'A city, optionally with the country: Paris or Paris,FR. Default: the field''s place'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /forecast:
+    get:
+      summary: Forecast
+      description: 'The forecast (OpenWeather) every 3 hours of a city, or of the field''s own place: {location,
+
+        lat, lon, steps: [{time (YYYY-MM-DDTHH:MM), raining, description, temperature, humidity,
+
+        wind_speed, rain_probability (%)}]}; 404 if the city is unknown.'
+      operationId: forecast_forecast_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: city
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            minLength: 1
+            maxLength: 100
+          - type: 'null'
+          description: 'A city, optionally with the country: Paris or Paris,FR. Default: the field''s place'
+          title: City
+        description: 'A city, optionally with the country: Paris or Paris,FR. Default: the field''s place'
+      - name: hours
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 120
+          minimum: 3
+          description: How far ahead, in hours (steps of 3 h)
+          default: 24
+          title: Hours
+        description: How far ahead, in hours (steps of 3 h)
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+components:
+  schemas:
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      description: User or service JWT
+      scheme: bearer
+servers:
+- url: http://localhost:5800
+  description: Inside the compose network
+- url: http://localhost:5800
+  description: From the host

@@ -1,0 +1,82 @@
+asyncapi: 3.0.0
+info:
+  title: Sprinkler valve
+  version: "1.0"
+  description: |
+    Sprinkler valve of one zone of the simulated field (field/sprinkler/app.py), one per zone
+    container. It is commanded over MQTT by the central node.
+
+    "on" opens the valve for duration_s seconds (default 30), then it closes by itself;
+    a new "on" restarts the countdown. The valve starts closed, and publishes "off" at startup.
+servers:
+  broker:
+    host: broker:1883
+    protocol: mqtt
+    description: The field's Mosquitto broker.
+channels:
+  cmd:
+    address: field/{zone}/sprinkler/cmd
+    parameters:
+      zone:
+        $ref: "#/components/parameters/zone"
+    messages:
+      command:
+        $ref: "#/components/messages/command"
+  state:
+    address: field/{zone}/sprinkler/state
+    parameters:
+      zone:
+        $ref: "#/components/parameters/zone"
+    messages:
+      state:
+        $ref: "#/components/messages/state"
+operations:
+  receiveCommand:
+    action: receive
+    channel:
+      $ref: "#/channels/cmd"
+    summary: Open or close the valve (QoS 1).
+  sendState:
+    action: send
+    channel:
+      $ref: "#/channels/state"
+    summary: The valve state after every command, at startup and when the duration ends (QoS 1, retained).
+components:
+  parameters:
+    zone:
+      enum: [zone1, zone2, zone3]
+      description: The zone of the container.
+  messages:
+    command:
+      contentType: application/json
+      payload:
+        type: object
+        required: [action]
+        properties:
+          action:
+            type: string
+            enum: ["on", "off"]
+          duration_s:
+            type: number
+            default: 30
+            description: Seconds the valve stays open ("on" only).
+          source:
+            type: string
+            description: '"central" on the central node''s own commands; the valve ignores it.'
+      examples:
+        - name: open
+          payload: {action: "on", duration_s: 30, source: central}
+        - name: close
+          payload: {action: "off", source: central}
+    state:
+      contentType: application/json
+      payload:
+        type: object
+        required: [state]
+        properties:
+          state:
+            type: string
+            enum: ["on", "off"]
+      examples:
+        - name: open
+          payload: {state: "on"}

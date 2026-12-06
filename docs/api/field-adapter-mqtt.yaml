@@ -1,0 +1,129 @@
+asyncapi: 3.0.0
+info:
+  title: Field adapter (MQTT)
+  version: "1.0"
+  description: |
+    MQTT side of the field adapter (5_adapters/field_adapter/app.py); its REST API is in
+    field-adapter.yaml. It publishes what its REST routes set, retained, and the rain state of
+    every zone: the override in rain mode dry or rain, the real weather ("raining" of
+    field/weather/field) in auto. It also subscribes to its own topics, so after a restart it
+    still knows the modes.
+servers:
+  broker:
+    host: broker:1883
+    protocol: mqtt
+    description: The field's Mosquitto broker.
+channels:
+  irrigationMode:
+    address: field/{zone}/irrigation/mode
+    parameters:
+      zone:
+        $ref: "#/components/parameters/zone"
+    messages:
+      mode:
+        $ref: "#/components/messages/mode"
+  rainMode:
+    address: field/rain/mode
+    messages:
+      rainMode:
+        $ref: "#/components/messages/rainMode"
+  rainState:
+    address: field/{zone}/rain/state
+    parameters:
+      zone:
+        $ref: "#/components/parameters/zone"
+    messages:
+      state:
+        $ref: "#/components/messages/state"
+  fieldWeather:
+    address: field/weather/field
+    messages:
+      weather:
+        $ref: "#/components/messages/weather"
+operations:
+  sendIrrigationMode:
+    action: send
+    channel:
+      $ref: "#/channels/irrigationMode"
+    summary: The zone's irrigation mode, set by PUT /zones/{zone}/mode (QoS 1, retained). Read by central.
+  receiveIrrigationMode:
+    action: receive
+    channel:
+      $ref: "#/channels/irrigationMode"
+    summary: Its own retained modes, to know them again after a restart.
+  sendRainMode:
+    action: send
+    channel:
+      $ref: "#/channels/rainMode"
+    summary: The rain mode, set by PUT /rain-mode (QoS 1, retained).
+  receiveRainMode:
+    action: receive
+    channel:
+      $ref: "#/channels/rainMode"
+    summary: Its own retained rain mode, to know it again after a restart.
+  sendRainState:
+    action: send
+    channel:
+      $ref: "#/channels/rainState"
+    summary: Whether it rains on the zone (QoS 1, retained), after every rain mode change and every weather reading. Read by central and the soil sensors.
+  receiveFieldWeather:
+    action: receive
+    channel:
+      $ref: "#/channels/fieldWeather"
+    summary: The field's weather (weather adapter); only "raining" is used, in rain mode auto.
+components:
+  parameters:
+    zone:
+      enum: [zone1, zone2, zone3]
+  messages:
+    mode:
+      contentType: application/json
+      payload:
+        type: object
+        required: [mode, until]
+        properties:
+          mode:
+            type: string
+            enum: [auto, suspend, irrigate]
+          until:
+            type: [string, "null"]
+            description: YYYY-MM-DDTHH:MM (Rome); shown, not enforced.
+      examples:
+        - name: suspend
+          payload: {mode: suspend, until: "2026-12-07T08:00"}
+    rainMode:
+      contentType: application/json
+      payload:
+        type: object
+        required: [mode]
+        properties:
+          mode:
+            type: string
+            enum: [auto, dry, rain]
+            description: "auto: the real weather; dry: no rain; rain: rain on every zone."
+      examples:
+        - name: rain
+          payload: {mode: rain}
+    state:
+      contentType: application/json
+      payload:
+        type: object
+        required: [state]
+        properties:
+          state:
+            type: string
+            enum: ["on", "off"]
+      examples:
+        - name: raining
+          payload: {state: "on"}
+    weather:
+      contentType: application/json
+      payload:
+        type: object
+        required: [raining]
+        properties:
+          raining: {type: boolean}
+        description: The full message is in weather-adapter-mqtt.yaml.
+      examples:
+        - name: rain
+          payload: {raining: true, description: light rain, temperature: 9.1, humidity: 88, wind_speed: 4.0, location: Trento, lat: 46.07, lon: 11.12, updated_at: "2026-12-06T10:00:00Z"}

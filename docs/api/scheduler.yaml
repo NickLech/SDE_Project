@@ -1,0 +1,401 @@
+openapi: 3.1.0
+info:
+  title: Scheduler service
+  description: 'Resolves the schedule windows into the mode of each zone. Overlaps: suspend > irrigate > auto (auto
+    = no window, the central node decides). Times are Europe/Rome, YYYY-MM-DDTHH:MM. Every route except /health
+    needs a service token (`python -m common.tokens <name>`).'
+  version: '1.0'
+paths:
+  /health:
+    get:
+      summary: Health
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /modes:
+    get:
+      tags:
+      - scheduler
+      summary: Modes
+      description: 'Mode of each zone at `at`: auto, suspend or irrigate, the windows giving it, until
+
+        when it lasts and the mode that follows (until/next_mode are null when nothing changes).'
+      operationId: modes_modes_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: at
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Instant, YYYY-MM-DDTHH:MM (Rome). Default: now'
+          title: At
+        description: 'Instant, YYYY-MM-DDTHH:MM (Rome). Default: now'
+      - name: zone
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Only this zone. Default: every zone'
+          title: Zone
+        description: 'Only this zone. Default: every zone'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Modes'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /timeline:
+    get:
+      tags:
+      - scheduler
+      summary: Get Timeline
+      description: 'Effective mode of each zone over a period, as consecutive segments that cover it
+
+        entirely (auto where no window applies), after resolving overlaps:
+
+        suspend > irrigate > auto.'
+      operationId: get_timeline_timeline_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Start, YYYY-MM-DD[THH:MM] (Rome). Default: today 00:00'
+          title: From
+        description: 'Start, YYYY-MM-DD[THH:MM] (Rome). Default: today 00:00'
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'End, excluded. Default: 7 days after the start'
+          title: To
+        description: 'End, excluded. Default: 7 days after the start'
+      - name: zone
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Only this zone. Default: every zone'
+          title: Zone
+        description: 'Only this zone. Default: every zone'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Timeline'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /occurrences:
+    get:
+      tags:
+      - scheduler
+      summary: Get Occurrences
+      description: 'Every occurrence of every window in the period (weekly windows expanded), before
+
+        resolving overlaps: what the user scheduled, with the window_id to delete it.'
+      operationId: get_occurrences_occurrences_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Start, YYYY-MM-DD[THH:MM] (Rome). Default: today 00:00'
+          title: From
+        description: 'Start, YYYY-MM-DD[THH:MM] (Rome). Default: today 00:00'
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'End, excluded. Default: 7 days after the start'
+          title: To
+        description: 'End, excluded. Default: 7 days after the start'
+      - name: zone
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Only this zone. Default: every zone'
+          title: Zone
+        description: 'Only this zone. Default: every zone'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Occurrences'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+components:
+  schemas:
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    Modes:
+      properties:
+        at:
+          type: string
+          title: At
+        zones:
+          additionalProperties:
+            $ref: '#/components/schemas/ZoneMode'
+          type: object
+          title: Zones
+      type: object
+      required:
+      - at
+      - zones
+      title: Modes
+    Occurrence:
+      properties:
+        window_id:
+          type: integer
+          title: Window Id
+        zone:
+          type: string
+          title: Zone
+        mode:
+          type: string
+          enum:
+          - suspend
+          - irrigate
+          title: Mode
+        repeat:
+          type: string
+          enum:
+          - once
+          - weekly
+          title: Repeat
+        start:
+          type: string
+          title: Start
+          description: 'This occurrence''s start (a weekly window: that day''s)'
+        end:
+          type: string
+          title: End
+        days:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Days
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Note
+        created_by:
+          type: string
+          title: Created By
+        created_at:
+          type: string
+          title: Created At
+      type: object
+      required:
+      - window_id
+      - zone
+      - mode
+      - repeat
+      - start
+      - end
+      - days
+      - note
+      - created_by
+      - created_at
+      title: Occurrence
+    Occurrences:
+      properties:
+        from:
+          type: string
+          title: From
+        to:
+          type: string
+          title: To
+        occurrences:
+          items:
+            $ref: '#/components/schemas/Occurrence'
+          type: array
+          title: Occurrences
+      type: object
+      required:
+      - from
+      - to
+      - occurrences
+      title: Occurrences
+    Segment:
+      properties:
+        start:
+          type: string
+          title: Start
+        end:
+          type: string
+          title: End
+        mode:
+          type: string
+          enum:
+          - auto
+          - suspend
+          - irrigate
+          title: Mode
+        window_ids:
+          items:
+            type: integer
+          type: array
+          title: Window Ids
+          description: The windows giving the mode (several if they overlap)
+      type: object
+      required:
+      - start
+      - end
+      - mode
+      - window_ids
+      title: Segment
+    Timeline:
+      properties:
+        from:
+          type: string
+          title: From
+        to:
+          type: string
+          title: To
+        zones:
+          additionalProperties:
+            items:
+              $ref: '#/components/schemas/Segment'
+            type: array
+          type: object
+          title: Zones
+      type: object
+      required:
+      - from
+      - to
+      - zones
+      title: Timeline
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+    ZoneMode:
+      properties:
+        mode:
+          type: string
+          enum:
+          - auto
+          - suspend
+          - irrigate
+          title: Mode
+        until:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Until
+          description: When the mode changes; null if it does not change
+        next_mode:
+          anyOf:
+          - type: string
+            enum:
+            - auto
+            - suspend
+            - irrigate
+          - type: 'null'
+          title: Next Mode
+          description: The mode that follows; null if it does not change
+        window_ids:
+          items:
+            type: integer
+          type: array
+          title: Window Ids
+          description: The windows giving the mode (none in auto)
+      type: object
+      required:
+      - mode
+      - until
+      - next_mode
+      - window_ids
+      title: ZoneMode
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      description: User or service JWT
+      scheme: bearer
+servers:
+- url: http://localhost:5400
+  description: Inside the compose network
+- url: http://localhost:5400
+  description: From the host

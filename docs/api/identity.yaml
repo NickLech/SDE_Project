@@ -1,0 +1,505 @@
+openapi: 3.1.0
+info:
+  title: Identity service
+  description: Google login, users and roles, Telegram links. /users routes need a user token (most of them an admin's);
+    /telegram routes a service token.
+  version: '1.0'
+paths:
+  /health:
+    get:
+      summary: Health
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /auth/login:
+    get:
+      tags:
+      - auth
+      summary: Login
+      operationId: login_auth_login_get
+      parameters:
+      - name: next
+        in: query
+        required: false
+        schema:
+          type: string
+          default: /
+          title: Next
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /auth/callback:
+    get:
+      tags:
+      - auth
+      summary: Callback
+      operationId: callback_auth_callback_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /auth/dev-login:
+    post:
+      tags:
+      - auth
+      summary: Dev Login
+      description: 'Testing only (DEV_LOGIN=1): log in as an allowlisted email without Google.'
+      operationId: dev_login_auth_dev_login_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevLogin'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /auth/logout:
+    post:
+      tags:
+      - auth
+      summary: Logout
+      operationId: logout_auth_logout_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+      - HTTPBearer: []
+  /users/me:
+    get:
+      tags:
+      - users
+      summary: Me
+      operationId: me_users_me_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+      - HTTPBearer: []
+  /users:
+    get:
+      tags:
+      - users
+      summary: List Users
+      operationId: list_users_users_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: role
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - admin
+            - operator
+            - viewer
+            type: string
+          - type: 'null'
+          title: Role
+      - name: active
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Active
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - users
+      summary: Create User
+      operationId: create_user_users_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewUser'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /users/{user_id}:
+    get:
+      tags:
+      - users
+      summary: Get User
+      operationId: get_user_users__user_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: User Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - users
+      summary: Patch User
+      operationId: patch_user_users__user_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: User Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserPatch'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - users
+      summary: Delete User
+      operationId: delete_user_users__user_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: User Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /users/me/telegram:
+    post:
+      tags:
+      - telegram
+      summary: New Link Code
+      description: 'A one-time code to link a Telegram chat to the caller: send "/start <code>" to the bot
+
+        before `expires_at` (UTC). It replaces the caller''s previous code.'
+      operationId: new_link_code_users_me_telegram_post
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+      - HTTPBearer: []
+    delete:
+      tags:
+      - telegram
+      summary: Unlink Me
+      description: 'Unlink the caller''s Telegram chat: it receives nothing more.'
+      operationId: unlink_me_users_me_telegram_delete
+      responses:
+        '204':
+          description: Successful Response
+      security:
+      - HTTPBearer: []
+  /telegram/link:
+    post:
+      tags:
+      - telegram
+      summary: Link
+      description: 'Link the chat to the user of the code (404 if the code is unknown or expired). The code
+
+        can be used once; the chat is taken away from any other user.'
+      operationId: link_telegram_link_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Link'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /telegram/recipients:
+    get:
+      tags:
+      - telegram
+      summary: Recipients
+      description: 'Every active user with a linked chat: who receives the notifications.'
+      operationId: recipients_telegram_recipients_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+      - HTTPBearer: []
+  /telegram/{chat_id}/token:
+    post:
+      tags:
+      - telegram
+      summary: Chat Token
+      description: 'A token of the user linked to this chat, valid TELEGRAM_TOKEN_TTL_S seconds: the bot
+
+        uses the dashboard with it, as that user and with that user''s role. 404 if the chat is
+
+        not linked, 403 if the account is not active. Returns {token, expires_at, user}.'
+      operationId: chat_token_telegram__chat_id__token_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: chat_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Chat Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /telegram/{chat_id}:
+    delete:
+      tags:
+      - telegram
+      summary: Unlink Chat
+      description: Unlink a chat (the user sent /stop to the bot); 404 if it is not linked. Returns its user.
+      operationId: unlink_chat_telegram__chat_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: chat_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Chat Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+components:
+  schemas:
+    DevLogin:
+      properties:
+        email:
+          type: string
+          title: Email
+      type: object
+      required:
+      - email
+      title: DevLogin
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    Link:
+      properties:
+        code:
+          type: string
+          maxLength: 64
+          title: Code
+          description: The code the user sent with /start
+        chat_id:
+          type: integer
+          title: Chat Id
+          description: The Telegram chat it came from
+      type: object
+      required:
+      - code
+      - chat_id
+      title: Link
+    NewUser:
+      properties:
+        email:
+          type: string
+          title: Email
+        role:
+          type: string
+          enum:
+          - admin
+          - operator
+          - viewer
+          title: Role
+          default: viewer
+        display_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Display Name
+      type: object
+      required:
+      - email
+      title: NewUser
+    UserPatch:
+      properties:
+        role:
+          anyOf:
+          - type: string
+            enum:
+            - admin
+            - operator
+            - viewer
+          - type: 'null'
+          title: Role
+        active:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Active
+        display_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Display Name
+      type: object
+      title: UserPatch
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      description: User or service JWT
+      scheme: bearer
+servers:
+- url: http://identity:5200
+  description: Inside the compose network
+- url: http://localhost:5200
+  description: From the host

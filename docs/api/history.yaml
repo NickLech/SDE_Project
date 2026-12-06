@@ -1,0 +1,203 @@
+openapi: 3.1.0
+info:
+  title: History service
+  description: Samples of every zone over time. Every route except /health needs a service token (`python -m common.tokens
+    <name>`). Times are UTC.
+  version: '1.0'
+paths:
+  /health:
+    get:
+      summary: Health
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /samples:
+    post:
+      summary: Add Samples
+      description: 'Store a batch of samples (one per zone, the same time). The samples of those zones older
+
+        than RETENTION_DAYS are deleted in the same go.'
+      operationId: add_samples_samples_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/Sample'
+              title: Samples
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    get:
+      summary: Get Samples
+      description: The samples of a zone in [from, to), oldest first, e.g. from=2026-12-04T10:00:00Z.
+      operationId: get_samples_samples_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: zone
+        in: query
+        required: true
+        schema:
+          type: string
+          title: Zone
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Included, default the oldest
+          title: From
+        description: Included, default the oldest
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Excluded, default the newest
+          title: To
+        description: Excluded, default the newest
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+components:
+  schemas:
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    Sample:
+      properties:
+        zone:
+          type: string
+          title: Zone
+        at:
+          type: string
+          title: At
+        soil:
+          type: number
+          title: Soil
+          description: Median soil moisture, %
+        threshold:
+          type: number
+          title: Threshold
+          description: Soil moisture below which central irrigates, %
+        temperature:
+          type: number
+          title: Temperature
+          description: Air temperature, degC
+        humidity:
+          type: number
+          title: Humidity
+          description: Air humidity, % RH
+        vpd:
+          type: number
+          title: Vpd
+          description: Vapour pressure deficit, kPa
+        sprinkler:
+          type: boolean
+          title: Sprinkler
+        rain:
+          type: boolean
+          title: Rain
+        mode:
+          type: string
+          enum:
+          - auto
+          - suspend
+          - irrigate
+          title: Mode
+          description: Schedule mode of the zone
+        reason:
+          type: string
+          title: Reason
+          description: Central's decision reason
+        sensors:
+          additionalProperties:
+            type: number
+          type: object
+          title: Sensors
+          description: Each soil sensor's value, %
+      type: object
+      required:
+      - zone
+      - at
+      - soil
+      - threshold
+      - temperature
+      - humidity
+      - vpd
+      - sprinkler
+      - rain
+      - mode
+      - reason
+      - sensors
+      title: Sample
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      description: User or service JWT
+      scheme: bearer
+servers:
+- url: http://history:5700
+  description: Inside the compose network
+- url: http://localhost:5700
+  description: From the host

@@ -1,0 +1,70 @@
+openapi: 3.1.0
+info:
+  title: Temperature sensor
+  version: "1.0"
+  description: |
+    Temperature sensor of one zone of the simulated field (field/temperature/app.py).
+    It runs inside each zone container and is read by the central node over the field's
+    internal network; it is not published on the host.
+
+    The value is the real temperature at the field place (OpenWeather, received from the
+    weather adapter on the MQTT topic field/weather/field), times a constant factor of
+    0.95..1.05 drawn from the zone name.
+servers:
+  - url: http://{zone}:5001
+    variables:
+      zone:
+        enum: [zone1, zone2, zone3]
+        default: zone1
+paths:
+  /zones/{zone}/temperature:
+    get:
+      summary: Current air temperature of the zone
+      parameters:
+        - name: zone
+          in: path
+          required: true
+          description: The zone this container serves; any other zone gives 404.
+          schema:
+            type: string
+            enum: [zone1, zone2, zone3]
+      responses:
+        "200":
+          description: The current reading.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reading"
+              example: {value: 21.4, unit: C}
+        "404":
+          description: Unknown path, or a zone other than this container's.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example: {error: not found}
+        "503":
+          description: No weather reading received yet (only right after startup).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example: {error: no weather reading yet}
+components:
+  schemas:
+    Reading:
+      type: object
+      required: [value, unit]
+      properties:
+        value:
+          type: number
+          description: Air temperature, rounded to 2 decimals.
+        unit:
+          type: string
+          const: C
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string

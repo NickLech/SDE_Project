@@ -1,0 +1,269 @@
+openapi: 3.1.0
+info:
+  title: Schedule service
+  description: Suspend/irrigate windows per zone, in Europe/Rome time. Outside every window a zone is in auto (the
+    central node decides). Every /windows route needs a service token (`python -m common.tokens <name>`).
+  version: '1.0'
+paths:
+  /health:
+    get:
+      summary: Health
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /windows:
+    get:
+      tags:
+      - windows
+      summary: List Windows
+      description: 'The windows of a zone, or of every zone. `from`/`to` (YYYY-MM-DD[THH:MM], Rome time) keep
+
+        the one-off windows overlapping that period; weekly windows are always returned.'
+      operationId: list_windows_windows_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: zone
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Zone
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: once windows ending after this
+          title: From
+        description: once windows ending after this
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: once windows starting before this
+          title: To
+        description: once windows starting before this
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - windows
+      summary: Create Window
+      operationId: create_window_windows_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewWindow'
+            examples:
+              pause:
+                summary: Suspend zone 2 until tomorrow at 8:00
+                value:
+                  zone: zone2
+                  mode: suspend
+                  repeat: once
+                  start: 2026-12-03T18:00
+                  end: 2026-12-04T08:00
+                  created_by: operator@example.com
+              weekly:
+                summary: Irrigate zone 1 every Monday and Thursday 6:30-6:45
+                value:
+                  zone: zone1
+                  mode: irrigate
+                  repeat: weekly
+                  days:
+                  - mon
+                  - thu
+                  start: 06:30
+                  end: 06:45
+                  created_by: operator@example.com
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /windows/{window_id}:
+    get:
+      tags:
+      - windows
+      summary: Get Window
+      operationId: get_window_windows__window_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: window_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Window Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - windows
+      summary: Delete Window
+      operationId: delete_window_windows__window_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: window_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Window Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+components:
+  schemas:
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    NewWindow:
+      properties:
+        zone:
+          type: string
+          minLength: 1
+          title: Zone
+          description: Zone name, e.g. zone1
+        mode:
+          type: string
+          enum:
+          - suspend
+          - irrigate
+          title: Mode
+          description: 'suspend: no irrigation; irrigate: sprinklers on for the whole window'
+        repeat:
+          type: string
+          enum:
+          - once
+          - weekly
+          title: Repeat
+          description: 'once: a single period; weekly: every week on `days`'
+          default: once
+        start:
+          type: string
+          title: Start
+          description: 'once: YYYY-MM-DDTHH:MM; weekly: HH:MM (Europe/Rome)'
+        end:
+          type: string
+          title: End
+          description: 'once: after start; weekly: HH:MM, before start = ends the next day'
+        days:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Days
+          description: 'weekly only: mon, tue, wed, thu, fri, sat, sun'
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Note
+        created_by:
+          type: string
+          minLength: 1
+          title: Created By
+          description: Email of the user who asked for the window
+      type: object
+      required:
+      - zone
+      - mode
+      - start
+      - end
+      - created_by
+      title: NewWindow
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      description: User or service JWT
+      scheme: bearer
+servers:
+- url: http://schedule:5300
+  description: Inside the compose network
+- url: http://localhost:5300
+  description: From the host

@@ -1,0 +1,166 @@
+openapi: 3.1.0
+info:
+  title: Central node
+  version: "1.0"
+  description: |
+    Central node of the simulated field (field/central/app.py). Every second, for each zone, it
+    fuses the soil readings (median), reads the air sensors, computes the VPD, decides the
+    irrigation, commands the sprinkler and updates the view served here. Its MQTT side is in
+    central-mqtt.yaml. Read by the field adapter and the dashboard.
+
+    Decision precedence: manual > suspend > irrigate > auto. In auto the zone is watered when
+    the soil median drops below soil_threshold = 35 + 15 * (VPD - 0.8) %, and the irrigation
+    stops at 70 % or when it rains.
+servers:
+  - url: http://central:5000
+    description: Inside the compose network.
+  - url: http://localhost:5100
+    description: From the host (5000 is taken by macOS AirPlay).
+paths:
+  /zones:
+    get:
+      summary: Current view of every zone
+      description: A zone is missing until central has its first soil and air readings.
+      responses:
+        "200":
+          description: The field weather and the view of each zone.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Field"
+              examples:
+                field:
+                  $ref: "#/components/examples/field"
+        "404":
+          description: Any other path.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  schemas:
+    Field:
+      type: object
+      required: [field_weather, zones]
+      properties:
+        field_weather:
+          description: Latest OpenWeather reading of the field's place, as the weather adapter publishes it on field/weather/field; null until the first one.
+          type: [object, "null"]
+        zones:
+          type: object
+          propertyNames:
+            enum: [zone1, zone2, zone3]
+          additionalProperties:
+            $ref: "#/components/schemas/Zone"
+    Zone:
+      type: object
+      required: [soil, sensors, air, vpd, sprinkler, rain, schedule, decision]
+      properties:
+        soil:
+          type: object
+          required: [median]
+          properties:
+            median:
+              type: number
+              description: Median of the zone's soil sensors (%), 1 decimal.
+        sensors:
+          type: object
+          description: Keyed by sensor id (soil-<zone>-<index>).
+          additionalProperties:
+            type: object
+            required: [state, value, suspect]
+            properties:
+              state:
+                type: string
+                const: online
+              value:
+                type: number
+                description: Moisture (%).
+              suspect:
+                type: boolean
+                description: True when the value is more than 15 % from the median.
+        air:
+          type: object
+          required: [temperature, humidity]
+          properties:
+            temperature:
+              type: number
+              description: °C, from the zone's temperature sensor.
+            humidity:
+              type: number
+              description: "% RH, from the zone's humidity sensor."
+        vpd:
+          type: object
+          required: [kpa, band]
+          properties:
+            kpa:
+              type: number
+              description: Vapour pressure deficit (kPa), 3 decimals.
+            band:
+              type: string
+              enum: [low, ok, optimal, stress]
+              description: low below 0.4, optimal 0.8..1.2, stress above 1.6, ok otherwise.
+        sprinkler:
+          type: object
+          required: [state]
+          properties:
+            state:
+              type: string
+              enum: ["on", "off"]
+        rain:
+          type: string
+          enum: ["on", "off"]
+        schedule:
+          type: object
+          required: [mode, until]
+          properties:
+            mode:
+              type: string
+              enum: [auto, suspend, irrigate]
+            until:
+              type: [string, "null"]
+              description: YYYY-MM-DDTHH:MM (Rome), as set through the field adapter.
+        decision:
+          type: object
+          required: [action, reason, soil_threshold]
+          properties:
+            action:
+              enum: ["on", "off", null]
+              description: The command sent this second, if any.
+            reason:
+              type: string
+            soil_threshold:
+              type: number
+              description: Auto threshold (%) at the current VPD, 1 decimal.
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+  examples:
+    field:
+      value:
+        field_weather:
+          raining: false
+          description: clear sky
+          temperature: 12.4
+          humidity: 61
+          wind_speed: 2.1
+          location: Trento
+          lat: 46.07
+          lon: 11.12
+          updated_at: "2026-12-06T10:00:00Z"
+        zones:
+          zone1:
+            soil: {median: 52.3}
+            sensors:
+              soil-zone1-1: {state: online, value: 51.8, suspect: false}
+              soil-zone1-2: {state: online, value: 52.3, suspect: false}
+              soil-zone1-3: {state: online, value: 53.0, suspect: false}
+            air: {temperature: 12.44, humidity: 63.5}
+            vpd: {kpa: 0.527, band: ok}
+            sprinkler: {state: "off"}
+            rain: "off"
+            schedule: {mode: auto, until: null}
+            decision: {action: null, reason: "soil 52% >= threshold 31%", soil_threshold: 30.9}

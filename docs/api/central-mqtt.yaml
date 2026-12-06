@@ -1,0 +1,189 @@
+asyncapi: 3.0.0
+info:
+  title: Central node (MQTT)
+  version: "1.0"
+  description: |
+    MQTT side of the central node (field/central/app.py); its HTTP API is in central-http.yaml.
+    Central follows the state of every zone and commands its sprinkler: in auto it waters
+    below the VPD-based soil threshold, in irrigate it keeps the sprinkler on for the whole
+    window (an "on" for 60 s renewed every 30 s), in suspend it keeps it off. A sprinkler
+    command without "source": "central" is manual: central leaves the zone alone until it ends.
+servers:
+  broker:
+    host: broker:1883
+    protocol: mqtt
+    description: The field's Mosquitto broker.
+channels:
+  soilReading:
+    address: field/{zone}/soil/{sensor_id}
+    parameters:
+      zone:
+        $ref: "#/components/parameters/zone"
+      sensor_id:
+        description: soil-<zone>-<index>, index 1..3.
+        examples: [soil-zone1-1]
+    messages:
+      reading:
+        $ref: "#/components/messages/reading"
+  sprinklerCmd:
+    address: field/{zone}/sprinkler/cmd
+    parameters:
+      zone:
+        $ref: "#/components/parameters/zone"
+    messages:
+      cmd:
+        $ref: "#/components/messages/cmd"
+  sprinklerState:
+    address: field/{zone}/sprinkler/state
+    parameters:
+      zone:
+        $ref: "#/components/parameters/zone"
+    messages:
+      state:
+        $ref: "#/components/messages/state"
+  rainState:
+    address: field/{zone}/rain/state
+    parameters:
+      zone:
+        $ref: "#/components/parameters/zone"
+    messages:
+      state:
+        $ref: "#/components/messages/state"
+  irrigationMode:
+    address: field/{zone}/irrigation/mode
+    parameters:
+      zone:
+        $ref: "#/components/parameters/zone"
+    messages:
+      mode:
+        $ref: "#/components/messages/mode"
+  fieldWeather:
+    address: field/weather/field
+    messages:
+      weather:
+        $ref: "#/components/messages/weather"
+operations:
+  receiveSoilReading:
+    action: receive
+    channel:
+      $ref: "#/channels/soilReading"
+    summary: The soil sensors' readings; central takes their median.
+  sendSprinklerCmd:
+    action: send
+    channel:
+      $ref: "#/channels/sprinklerCmd"
+    summary: Central's own commands, with "source" "central" (QoS 1).
+    messages:
+      - $ref: "#/channels/sprinklerCmd/messages/cmd"
+  receiveSprinklerCmd:
+    action: receive
+    channel:
+      $ref: "#/channels/sprinklerCmd"
+    summary: Every command; one without source "central" is manual.
+    messages:
+      - $ref: "#/channels/sprinklerCmd/messages/cmd"
+  receiveSprinklerState:
+    action: receive
+    channel:
+      $ref: "#/channels/sprinklerState"
+    summary: Whether the zone's sprinkler is on (published by the sprinkler).
+  receiveRainState:
+    action: receive
+    channel:
+      $ref: "#/channels/rainState"
+    summary: Whether it rains on the zone (field adapter - the real weather, or its rain override).
+  receiveIrrigationMode:
+    action: receive
+    channel:
+      $ref: "#/channels/irrigationMode"
+    summary: The zone's schedule mode, retained (published by the field adapter).
+  receiveFieldWeather:
+    action: receive
+    channel:
+      $ref: "#/channels/fieldWeather"
+    summary: OpenWeather at the field's place (weather adapter); served as is in GET /zones.
+components:
+  parameters:
+    zone:
+      enum: [zone1, zone2, zone3]
+  messages:
+    reading:
+      contentType: application/json
+      payload:
+        type: object
+        required: [value, unit]
+        properties:
+          value:
+            type: number
+          unit:
+            type: string
+            const: "%"
+      examples:
+        - name: reading
+          payload: {value: 52.3, unit: "%"}
+    cmd:
+      contentType: application/json
+      payload:
+        type: object
+        required: [action]
+        properties:
+          action:
+            type: string
+            enum: ["on", "off"]
+          duration_s:
+            type: integer
+            minimum: 1
+            default: 30
+            description: Only with "on". Central sends 20..120 s in auto, 60 s in irrigate.
+          source:
+            type: string
+            description: '"central" on central''s own commands.'
+      examples:
+        - name: auto
+          payload: {action: "on", source: central, duration_s: 20}
+        - name: manual
+          payload: {action: "on", duration_s: 30}
+    state:
+      contentType: application/json
+      payload:
+        type: object
+        required: [state]
+        properties:
+          state:
+            type: string
+            enum: ["on", "off"]
+      examples:
+        - name: active
+          payload: {state: "on"}
+    mode:
+      contentType: application/json
+      payload:
+        type: object
+        required: [mode, until]
+        properties:
+          mode:
+            type: string
+            enum: [auto, suspend, irrigate]
+          until:
+            type: [string, "null"]
+            description: YYYY-MM-DDTHH:MM (Rome); shown, not enforced.
+      examples:
+        - name: suspend
+          payload: {mode: suspend, until: "2026-12-07T08:00"}
+    weather:
+      contentType: application/json
+      payload:
+        type: object
+        properties:
+          raining: {type: boolean}
+          description: {type: [string, "null"]}
+          temperature: {type: number, description: °C}
+          humidity: {type: number, description: "% RH"}
+          wind_speed: {type: number, description: m/s}
+          location: {type: [string, "null"]}
+          lat: {type: number}
+          lon: {type: number}
+          updated_at: {type: string, format: date-time}
+      examples:
+        - name: clear
+          payload: {raining: false, description: clear sky, temperature: 12.4, humidity: 61, wind_speed: 2.1, location: Trento, lat: 46.07, lon: 11.12, updated_at: "2026-12-06T10:00:00Z"}

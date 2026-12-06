@@ -1,0 +1,314 @@
+openapi: 3.1.0
+info:
+  title: Irrigation control
+  description: Schedules suspend/irrigate windows per zone and applies them to the field, and sets the rain override
+    of the field simulator. Needs a user token (the dashboard session); viewers can read, operators and admins can
+    change. Times are Europe/Rome, YYYY-MM-DDTHH:MM.
+  version: '1.0'
+paths:
+  /health:
+    get:
+      summary: Health
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /schedules:
+    post:
+      tags:
+      - schedules
+      summary: Create Schedule
+      description: 'Schedule a suspend or irrigate window on one or more zones (operator or admin).
+
+
+        1. identity: who the user is and their current role
+
+        2. command policy: role, zones, window not over already
+
+        3. schedule: store one window per zone
+
+        4. scheduler + field adapter: apply the resulting modes now
+
+        5. notification: tell the linked Telegram chats'
+      operationId: create_schedule_schedules_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleIn'
+            examples:
+              pause:
+                summary: Pause zone 2 from now until tomorrow at 8:00
+                value:
+                  zones:
+                  - zone2
+                  mode: suspend
+                  end: 2026-12-04T08:00
+              weekly:
+                summary: Water zone 1 every Monday and Thursday 6:30-6:45
+                value:
+                  zones:
+                  - zone1
+                  mode: irrigate
+                  repeat: weekly
+                  days:
+                  - mon
+                  - thu
+                  start: 06:30
+                  end: 06:45
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    get:
+      tags:
+      - schedules
+      summary: List Schedules
+      description: 'The schedule of a period, for the calendar (any signed-in user):
+
+        `now` the current mode of each zone, `timeline` the effective modes (overlaps resolved:
+
+        suspend > irrigate > auto) and `windows` what was scheduled, with the id to delete it.
+
+
+        1. identity: the user  2. command policy  3. scheduler: modes, timeline and occurrences, in parallel'
+      operationId: list_schedules_schedules_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: YYYY-MM-DD[THH:MM], default today
+          title: From
+        description: YYYY-MM-DD[THH:MM], default today
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Excluded, default 7 days after from
+          title: To
+        description: Excluded, default 7 days after from
+      - name: zone
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Only this zone
+          title: Zone
+        description: Only this zone
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /schedules/{window_id}:
+    delete:
+      tags:
+      - schedules
+      summary: Delete Schedule
+      description: 'Delete a window, every occurrence of it for a weekly one (operator or admin).
+
+
+        1. identity  2. command policy  3. schedule: delete  4. scheduler + field adapter: apply now
+
+        5. notification: tell the linked Telegram chats'
+      operationId: delete_schedule_schedules__window_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: window_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Window Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /rain-mode:
+    put:
+      tags:
+      - rain
+      summary: Set Rain Mode
+      description: 'Override the rain on every zone, a control of the field simulator (operator or admin).
+
+        It lasts until the mode is set back to auto.
+
+
+        1. identity  2. command policy  3. field adapter: publish the rain mode'
+      operationId: set_rain_mode_rain_mode_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RainModeIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+components:
+  schemas:
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    RainModeIn:
+      properties:
+        mode:
+          type: string
+          enum:
+          - auto
+          - dry
+          - rain
+          title: Mode
+          description: 'auto: it rains when it really rains at the field; dry: no rain; rain: rain on every zone'
+      type: object
+      required:
+      - mode
+      title: RainModeIn
+    ScheduleIn:
+      properties:
+        zones:
+          items:
+            type: string
+          type: array
+          minItems: 1
+          title: Zones
+          description: Zones the window applies to, e.g. ["zone2"]
+        mode:
+          type: string
+          enum:
+          - suspend
+          - irrigate
+          title: Mode
+          description: 'suspend: no irrigation; irrigate: sprinklers on for the whole window. Outside windows: auto'
+        repeat:
+          type: string
+          enum:
+          - once
+          - weekly
+          title: Repeat
+          description: 'once: a single period; weekly: every week'
+          default: once
+        start:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Start
+          description: 'once: YYYY-MM-DDTHH:MM, default now; weekly: HH:MM'
+        end:
+          type: string
+          title: End
+          description: 'once: YYYY-MM-DDTHH:MM; weekly: HH:MM (before start = the next day)'
+        days:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Days
+          description: 'weekly only: mon, tue, wed, thu, fri, sat, sun'
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Note
+          description: Why, shown in the calendar
+      type: object
+      required:
+      - zones
+      - mode
+      - end
+      title: ScheduleIn
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      description: User or service JWT
+      scheme: bearer
+servers:
+- url: http://localhost:5600
+  description: Inside the compose network
+- url: http://localhost:5600
+  description: From the host

@@ -1,0 +1,49 @@
+asyncapi: 3.0.0
+info:
+  title: Weather adapter (MQTT)
+  version: "1.0"
+  description: |
+    MQTT side of the weather adapter (5_adapters/weather_adapter/app.py); its REST API is in
+    weather-adapter.yaml. Every WEATHER_POLL_S seconds (default 600) it reads the current
+    weather of the field's place (WEATHER_LAT, WEATHER_LON) from OpenWeather and publishes it,
+    retained. It publishes it again after every reconnection to the broker. If OpenWeather
+    cannot be reached, the last reading stays.
+servers:
+  broker:
+    host: broker:1883
+    protocol: mqtt
+    description: The field's Mosquitto broker.
+channels:
+  fieldWeather:
+    address: field/weather/field
+    messages:
+      weather:
+        $ref: "#/components/messages/weather"
+operations:
+  sendFieldWeather:
+    action: send
+    channel:
+      $ref: "#/channels/fieldWeather"
+    summary: The field's current weather (QoS 1, retained). Read by the temperature and humidity sensors, by central and by the field adapter.
+components:
+  messages:
+    weather:
+      contentType: application/json
+      payload:
+        type: object
+        required: [raining, description, temperature, humidity, wind_speed, location, lat, lon, updated_at]
+        properties:
+          raining:
+            type: boolean
+            description: Thunderstorm (2xx), drizzle (3xx) or rain (5xx) condition, or a rain volume reported.
+          description: {type: string}
+          temperature: {type: number, description: °C}
+          humidity: {type: number, description: "% RH"}
+          wind_speed: {type: number, description: m/s}
+          location: {type: [string, "null"], description: Name of the OpenWeather station.}
+          lat: {type: number}
+          lon: {type: number}
+          updated_at: {type: string, format: date-time, description: Time of the observation (UTC).}
+      examples:
+        - name: clear
+          payload: {raining: false, description: clear sky, temperature: 12.4, humidity: 61, wind_speed: 2.1, location: Trento, lat: 46.07, lon: 11.12, updated_at: "2026-12-06T10:00:00Z"}
