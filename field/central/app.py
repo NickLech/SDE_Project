@@ -1,5 +1,6 @@
 """Central node: fuses the readings of each zone, decides the irrigation, commands the
-sprinklers and serves the result over HTTP (GET /zones, see docs/api/central-http.yaml).
+sprinklers and serves the result over HTTP: GET /zones, read by the field adapter.
+API docs: http://localhost:5100/docs (5000 in the compose network).
 The field is assumed ideal (every device online, every message delivered), so there is no
 fault handling.
 
@@ -23,15 +24,17 @@ after its end).
 import json
 import math
 import os
-import signal
 import statistics
-import sys
 import threading
 import time
 import urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from contextlib import asynccontextmanager
+from typing import Literal, Optional
 
 import paho.mqtt.client as mqtt
+import uvicorn
+from fastapi import FastAPI
+from pydantic import BaseModel, Field
 
 MQTT_HOST = os.environ.get("MQTT_HOST", "localhost")
 ZONES = ["zone1", "zone2", "zone3"]
@@ -185,34 +188,112 @@ def control_loop():
         time.sleep(TICK_S)
 
 
-class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        if self.path == "/zones":
-            self.reply(200, {"field_weather": field_weather, "zones": views})
-        else:
-            self.reply(404, {"error": "not found"})
-
-    def reply(self, status, body):
-        data = json.dumps(body).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-    def log_message(self, format, *args):
-        pass  # silence per-request logging
+# ---- API
+class Soil(BaseModel):
+    median: float = Field(description="Median of the zone's soil sensors (%), 1 decimal")
 
 
-def main():
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit())   # docker stop (python as PID 1 ignores SIGTERM)
+class Sensor(BaseModel):
+    state: Literal["online"]
+    value: float = Field(description="Moisture (%)")
+    suspect: bool = Field(description=f"More than {SUSPECT_DELTA} % from the median")
+
+
+class Air(BaseModel):
+    temperature: float = Field(description="°C, from the zone's temperature sensor")
+    humidity: float = Field(description="% RH, from the zone's humidity sensor")
+
+
+class Vpd(BaseModel):
+    kpa: float = Field(description="Vapour pressure deficit (kPa), 3 decimals")
+    band: Literal["low", "ok", "optimal", "stress"] = Field(
+        description=f"low below {VPD_LOW}, optimal {VPD_OK}..{VPD_HIGH}, stress above {VPD_STRESS}, ok otherwise")
+
+
+class Sprinkler(BaseModel):
+    state: Literal["on", "off"]
+
+
+class Schedule(BaseModel):
+    mode: Literal["auto", "suspend", "irrigate"]
+    until: Optional[str] = Field(description="YYYY-MM-DDTHH:MM (Rome), as set through the field adapter")
+
+
+class Decision(BaseModel):
+    action: Optional[Literal["on", "off"]] = Field(description="The command sent this second, if any")
+    reason: str
+    soil_threshold: float = Field(description="Auto threshold (%) at the current VPD, 1 decimal")
+
+
+class Zone(BaseModel):
+    soil: Soil
+    sensors: dict[str, Sensor] = Field(description="Keyed by sensor id (soil-<zone>-<index>)")
+    air: Air
+    vpd: Vpd
+    sprinkler: Sprinkler
+    rain: Literal["on", "off"]
+    schedule: Schedule
+    decision: Decision
+
+
+EXAMPLE = {
+    "field_weather": {"raining": False, "description": "clear sky", "temperature": 12.4, "humidity": 61,
+                      "wind_speed": 2.1, "location": "Trento", "lat": 46.07, "lon": 11.12,
+                      "updated_at": "2026-12-06T10:00:00Z"},
+    "zones": {"zone1": {
+        "soil": {"median": 52.3},
+        "sensors": {f"soil-zone1-{i}": {"state": "online", "value": v, "suspect": False}
+                    for i, v in ((1, 51.8), (2, 52.3), (3, 53.0))},
+        "air": {"temperature": 12.44, "humidity": 63.5},
+        "vpd": {"kpa": 0.527, "band": "ok"},
+        "sprinkler": {"state": "off"},
+        "rain": "off",
+        "schedule": {"mode": "auto", "until": None},
+        "decision": {"action": None, "reason": "soil 52% >= threshold 31%", "soil_threshold": 30.9},
+    }},
+}
+
+
+class FieldView(BaseModel):
+    model_config = {"json_schema_extra": {"examples": [EXAMPLE]}}
+    field_weather: Optional[dict] = Field(description="Latest OpenWeather reading of the field's place, as the "
+                                                      "weather adapter publishes it on field/weather/field; null "
+                                                      "until the first one")
+    zones: dict[Literal[tuple(ZONES)], Zone]
+
+
+@asynccontextmanager
+async def lifespan(_app):
     client.on_connect, client.on_message = on_connect, on_message
     client.connect_async(MQTT_HOST)  # central starts even if the broker is not up yet
     client.loop_start()
     threading.Thread(target=control_loop, daemon=True).start()
     print(f"central started: zones {ZONES}, port {PORT}")
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    yield
+    client.loop_stop()
+
+
+app = FastAPI(title="Central node", lifespan=lifespan,
+              description="Central node of the simulated field. Every second, for each zone, it fuses the soil "
+                          "readings (median), reads the air sensors, computes the VPD, decides the irrigation, "
+                          "commands the sprinkler and updates the view served here. Its MQTT side is in "
+                          "docs/api/central-mqtt.yaml.\n\nDecision precedence: manual > suspend > irrigate > auto. "
+                          f"In auto the zone is watered when the soil median drops below soil_threshold = "
+                          f"{SOIL_DRY_BASE} + {VPD_GAIN} * (VPD - {VPD_REF}) %, and the irrigation stops at "
+                          f"{SOIL_STOP} % or when it rains.")
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/zones")
+def zones() -> FieldView:
+    """The field weather and the current view of every zone. A zone is missing until central
+    has its first soil and air readings."""
+    return {"field_weather": field_weather, "zones": views}
 
 
 if __name__ == "__main__":
-    main()
+    uvicorn.run(app, host="0.0.0.0", port=PORT, log_level="warning")   # no line for every request

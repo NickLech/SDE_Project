@@ -100,6 +100,7 @@ services:
   # Central node: fuses soil readings, reads the air sensors over HTTP, computes VPD
   # and the irrigation decision, following each zone's schedule mode (auto / suspend /
   # irrigate, set through the field adapter). Serves GET /zones to the field adapter.
+  # API: http://localhost:5100/docs
   central:
     build: ./field/central
     environment:
