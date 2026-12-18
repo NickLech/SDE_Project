@@ -1,13 +1,23 @@
 openapi: 3.1.0
 info:
   title: Field adapter
-  description: REST access to the IoT field. Every route except /health needs a service token (`python -m common.tokens
-    <name>`).
+  description: '**Adapter layer.** The REST gateway to the simulated IoT field. It reads the field''s state from the
+
+    **central node** and sends it commands over **MQTT**: each zone''s irrigation mode and the rain override.
+
+
+    **Called by:** **irrigation_control** (applies the schedule, sets the rain override), **field_insight** (shows
+
+    and records the field) and **notification** (watches the rain).
+
+
+    **Access:** a service token.'
   version: '1.0'
 paths:
   /health:
     get:
-      summary: Health
+      summary: Health check
+      description: Used by Docker Compose to know the service is up.
       operationId: health_health_get
       responses:
         '200':
@@ -17,8 +27,10 @@ paths:
               schema: {}
   /modes:
     get:
-      summary: Get Modes
-      description: Current mode of every zone (auto if never set).
+      summary: Current mode of every zone
+      description: 'The irrigation mode last set on each zone (auto if never set). irrigation_control compares it with
+
+        the scheduled one.'
       operationId: get_modes_modes_get
       responses:
         '200':
@@ -34,11 +46,10 @@ paths:
       - HTTPBearer: []
   /zones:
     get:
-      summary: Get Zones
-      description: 'What the central node reports now (its GET /zones: field_weather and the view of each zone,
-        see
+      summary: Current state of the field
+      description: 'Each zone''s state as the central node reports it, the field''s weather and the rain mode. A zone
 
-        docs/api/central-http.yaml), plus rain_mode. A zone is missing until central has its first readings.'
+        appears after its first readings.'
       operationId: get_zones_zones_get
       responses:
         '200':
@@ -50,8 +61,11 @@ paths:
       - HTTPBearer: []
   /zones/{zone}/mode:
     put:
-      summary: Set Mode
-      description: Set the irrigation mode of a zone, where the central node reads it.
+      summary: Set a zone's mode
+      description: 'Sends a zone''s irrigation mode (auto, suspend or irrigate) to the central node, which applies it
+        at
+
+        once. Called by irrigation_control when the schedule changes.'
       operationId: set_mode_zones__zone__mode_put
       security:
       - HTTPBearer: []
@@ -97,10 +111,10 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
   /rain-mode:
     put:
-      summary: Set Rain Mode
-      description: 'Override the rain on every zone (a control of the field simulator), or follow the real weather
+      summary: Override the rain
+      description: 'Forces rain or dry weather on every zone of the simulator, or goes back to the real weather (auto).
 
-        again (auto). The rain state of every zone is published at once.'
+        Called by irrigation_control.'
       operationId: set_rain_mode_rain_mode_put
       requestBody:
         content:
@@ -152,8 +166,8 @@ components:
           - suspend
           - irrigate
           title: Mode
-          description: 'auto: the central node decides; suspend: no irrigation; irrigate: sprinklers on for the
-            whole period'
+          description: 'auto: the central node decides; suspend: no irrigation; irrigate: sprinklers on for the whole
+            period'
         until:
           anyOf:
           - type: string
@@ -173,8 +187,8 @@ components:
           - dry
           - rain
           title: Mode
-          description: 'auto: it rains when it really rains at the field (weather adapter); dry: no rain; rain:
-            rain on every zone'
+          description: 'auto: it rains when it really rains at the field (weather adapter); dry: no rain; rain: rain
+            on every zone'
       type: object
       required:
       - mode
@@ -227,8 +241,8 @@ components:
           - suspend
           - irrigate
           title: Mode
-          description: 'auto: the central node decides; suspend: no irrigation; irrigate: sprinklers on for the
-            whole period'
+          description: 'auto: the central node decides; suspend: no irrigation; irrigate: sprinklers on for the whole
+            period'
         until:
           anyOf:
           - type: string

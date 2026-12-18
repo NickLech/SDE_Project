@@ -55,9 +55,16 @@ async def bot_api(method, params, wait_s=10, files=None):
     return answer["result"]
 
 
+DESCRIPTION = """\
+**Adapter layer.** The only service that talks to the **Telegram Bot API**: it sends messages and pictures to
+chats and collects what users send to the bot.
+
+**Called by:** **telegram_assistant** (PICO's conversations) and **notification** (field alerts).
+
+**Access:** a service token. Without a bot token configured, every route answers 503."""
+
 app = create_app(title="Telegram adapter",
-                 description="Sends messages to Telegram chats and reads what users send to the bot. "
-                             "Every route except /health needs a service token (`python -m common.tokens <name>`).")
+                 description=DESCRIPTION)
 service = [Depends(require_service)]
 
 
@@ -92,9 +99,9 @@ def _text(params, body):
     return params | {"text": body.text} | ({"parse_mode": "HTML"} if body.html else {})
 
 
-@app.post("/messages", dependencies=service)
+@app.post("/messages", summary="Send a message", dependencies=service)
 async def send_message(body: Message):
-    """Send a text to a chat. Returns the id Telegram gave the message."""
+    """Sends a text to a chat, optionally with a row of buttons. Returns the message id."""
     params = _text({"chat_id": body.chat_id}, body)
     if body.buttons:
         params["reply_markup"] = {"inline_keyboard": [[{"text": b.text, "callback_data": b.data}
@@ -103,10 +110,10 @@ async def send_message(body: Message):
     return {"message_id": result["message_id"]}
 
 
-@app.patch("/messages/{chat_id}/{message_id}", status_code=204, dependencies=service)
+@app.patch("/messages/{chat_id}/{message_id}", summary="Edit a message", status_code=204, dependencies=service)
 async def edit_message(chat_id: int, message_id: int, body: Edit):
-    """Remove the buttons of a message and, if a text is given, replace its text (e.g. a
-    question answered with a button)."""
+    """Removes a message's buttons and, if a text is given, replaces its text, e.g. once Confirm is
+    pressed."""
     if body.text:
         await bot_api("editMessageText", _text({"chat_id": chat_id, "message_id": message_id}, body))
     else:
@@ -114,17 +121,17 @@ async def edit_message(chat_id: int, message_id: int, body: Edit):
                                                  "reply_markup": {"inline_keyboard": []}})
 
 
-@app.post("/photos", dependencies=service)
+@app.post("/photos", summary="Send a picture", dependencies=service)
 async def send_photo(body: Photo):
-    """Send a picture to a chat. Returns the id Telegram gave the message."""
+    """Sends an image, such as a chart, to a chat. Returns the message id."""
     image = base64.b64decode(body.image)
     result = await bot_api("sendPhoto", {"chat_id": body.chat_id}, wait_s=60, files={"photo": ("chart.png", image)})
     return {"message_id": result["message_id"]}
 
 
-@app.post("/chats/{chat_id}/typing", status_code=204, dependencies=service)
+@app.post("/chats/{chat_id}/typing", summary="Show “typing…”", status_code=204, dependencies=service)
 async def typing(chat_id: int):
-    """Show "typing…" in the chat for about 5 seconds, or until the bot's next message."""
+    """Shows that the bot is writing while it prepares an answer."""
     await bot_api("sendChatAction", {"chat_id": chat_id, "action": "typing"})
 
 
@@ -134,9 +141,9 @@ class Profile(BaseModel):
     short_description: str = Field(max_length=120, description="Shown on the bot's profile page; empty: none")
 
 
-@app.put("/profile", status_code=204, dependencies=service)
+@app.put("/profile", summary="Set the bot's description", status_code=204, dependencies=service)
 async def set_profile(body: Profile):
-    """Set the bot's descriptions (an empty one is removed)."""
+    """Sets the texts Telegram shows before a user starts the bot. An empty text removes it."""
     await bot_api("setMyDescription", {"description": body.description})
     await bot_api("setMyShortDescription", {"short_description": body.short_description})
 
@@ -149,13 +156,11 @@ async def _acknowledge(press_id):
         log.warning("button press not acknowledged: %s", exc.detail)
 
 
-@app.get("/updates", dependencies=service)
+@app.get("/updates", summary="Read incoming messages", dependencies=service)
 async def get_updates(offset: int = Query(0, description="The last update_id seen + 1: confirms them"),
                       timeout: int = Query(30, ge=0, le=LONG_POLL_MAX_S, description="Seconds to wait for one")):
-    """What was sent to the bot since `offset`, oldest first, waiting up to `timeout` seconds
-    for something: [{update_id, chat_id, text, button}]. A message has its text (null if not
-    text) and button null; a press of a button sent with POST /messages has text null and
-    button {data, message_id} (the message it is under)."""
+    """Messages and button presses sent to the bot since `offset`, waiting up to `timeout` seconds for new
+    ones. telegram_assistant calls it in a loop."""
     params = {"offset": offset, "timeout": timeout, "allowed_updates": ["message", "callback_query"]}
     out, presses = [], []
     for update in await bot_api("getUpdates", params, wait_s=timeout + 10):

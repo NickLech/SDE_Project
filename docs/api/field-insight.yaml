@@ -1,13 +1,31 @@
 openapi: 3.1.0
 info:
   title: Field insight
-  description: The field now and its history (every sample of a zone over a period); and the weather of any city.
-    Needs a user token (any role); /field also a service token. Times are Europe/Rome.
+  description: '**Process-centric layer.** Shows the field to the user interfaces, now and in the past, with the weather:
+
+
+    1. reads the field through the **field adapter**, and every 10 seconds records a sample of each zone in
+
+    **history**;
+
+    2. serves the current field, the recorded history, and the weather and forecast from the **weather adapter**;
+
+    3. checks the caller with **identity**.
+
+
+    **Called by:** the **dashboard**: its cards, charts, weather and the AI assistant''s tools.
+
+
+    **Access:** a user token (any role); `/field` also accepts a service token.
+
+
+    **Times:** Europe/Rome.'
   version: '1.0'
 paths:
   /health:
     get:
-      summary: Health
+      summary: Health check
+      description: Used by Docker Compose to know the service is up.
       operationId: health_health_get
       responses:
         '200':
@@ -17,14 +35,10 @@ paths:
               schema: {}
   /field:
     get:
-      summary: Field
-      description: 'The field now: {zones, field_weather, rain_mode}. zones: each zone''s view as the central node
+      summary: The field now
+      description: 'Each zone''s current state, the field''s weather and the rain mode. The dashboard reads it every
 
-        reports it (soil median and sensors, air, vpd, sprinkler, rain, schedule mode, decision; see
-
-        docs/api/central-http.yaml), missing until central has its first readings; field_weather: the
-
-        weather at the field''s place; rain_mode: auto, dry or rain.'
+        second.'
       operationId: field_field_get
       responses:
         '200':
@@ -36,19 +50,12 @@ paths:
       - HTTPBearer: []
   /history:
     get:
-      summary: History
-      description: 'Every sample of a zone in a period, oldest first, as recorded every `sample_s` seconds;
+      summary: History of a zone
+      description: 'The samples of a zone in a period (default the last 6 hours), for charts and questions about the
 
-        by default the last 6 hours. Each sample: `{at, soil, threshold, temperature, humidity, vpd, sprinkler,
-        rain,
+        past: soil and threshold (%), temperature, humidity, VPD, sprinkler, rain, mode, decision and each
 
-        mode, reason, sensors}`: soil (median of the sensors) and threshold (below it the zone is
-
-        watered) in %, temperature degC, humidity % RH, vpd kPa, sprinkler and rain on (true) or off,
-
-        the schedule mode, central''s decision reason and each soil sensor''s value. A missing sample
-
-        means the system was off.'
+        sensor. A gap means the system was off.'
       operationId: history_history_get
       security:
       - HTTPBearer: []
@@ -97,14 +104,10 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
   /weather:
     get:
-      summary: Weather
-      description: 'The current weather (OpenWeather) of a city, or of the field''s own place: {raining,
+      summary: Current weather
+      description: 'Current weather of a city, or of the field''s place, from the weather adapter. 404 if the city is
 
-        description, temperature (degC), humidity (% RH), wind_speed (m/s), location, lat, lon,
-
-        updated_at}; 404 if the city is unknown. The field''s sensors and rain follow its own place
-
-        whatever city a user looks at.'
+        unknown.'
       operationId: weather_weather_get
       security:
       - HTTPBearer: []
@@ -135,12 +138,11 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
   /forecast:
     get:
-      summary: Forecast
-      description: 'The forecast (OpenWeather) every 3 hours of a city, or of the field''s own place: {location,
+      summary: Weather forecast
+      description: '3-hourly forecast of a city, or of the field''s place, from the weather adapter. 404 if the city
+        is
 
-        lat, lon, steps: [{time (YYYY-MM-DDTHH:MM), raining, description, temperature, humidity,
-
-        wind_speed, rain_probability (%)}]}; 404 if the city is unknown.'
+        unknown.'
       operationId: forecast_forecast_get
       security:
       - HTTPBearer: []
@@ -223,7 +225,7 @@ components:
       description: User or service JWT
       scheme: bearer
 servers:
-- url: http://localhost:5800
+- url: http://field_insight:5800
   description: Inside the compose network
 - url: http://localhost:5800
   description: From the host

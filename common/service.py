@@ -16,8 +16,9 @@ def create_app(**kwargs):
     logging.getLogger("httpx").setLevel(logging.WARNING)
     app = FastAPI(**kwargs)
 
-    @app.get("/health")
+    @app.get("/health", summary="Health check")
     def health():
+        """Used by Docker Compose to know the service is up."""
         return {"status": "ok"}
 
     return app

@@ -3,11 +3,12 @@ info:
   title: Sprinkler valve
   version: "1.0"
   description: |
-    Sprinkler valve of one zone of the simulated field (field/sprinkler/app.py), one per zone
-    container. It is commanded over MQTT by the central node.
+    **Simulated field.** The sprinkler valve of one zone; every zone container runs one.
 
-    "on" opens the valve for duration_s seconds (default 30), then it closes by itself;
-    a new "on" restarts the countdown. The valve starts closed, and publishes "off" at startup.
+    **Commanded by:** the **central node**.
+
+    `on` opens the valve for `duration_s` seconds (default 30), then it closes by itself; a new `on` restarts
+    the countdown.
 servers:
   broker:
     host: broker:1883

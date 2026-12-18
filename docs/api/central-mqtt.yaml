@@ -3,11 +3,16 @@ info:
   title: Central node (MQTT)
   version: "1.0"
   description: |
-    MQTT side of the central node (field/central/app.py); its HTTP API is in central-http.yaml.
-    Central follows the state of every zone and commands its sprinkler: in auto it waters
-    below the VPD-based soil threshold, in irrigate it keeps the sprinkler on for the whole
-    window (an "on" for 60 s renewed every 30 s), in suspend it keeps it off. A sprinkler
-    command without "source": "central" is manual: central leaves the zone alone until it ends.
+    **Simulated field.** The MQTT side of the central node; its HTTP API is in `central-http.yaml`.
+
+    It listens to the soil sensors, the sprinklers, the rain and each zone's schedule mode (set by the **field
+    adapter**), and commands the sprinklers:
+
+    - **auto:** waters when the soil drops below the VPD-based threshold;
+    - **irrigate:** keeps the sprinkler on for the whole window;
+    - **suspend:** keeps it off.
+
+    A command not sent by central is manual: central leaves the zone alone until it ends.
 servers:
   broker:
     host: broker:1883

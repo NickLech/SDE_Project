@@ -120,33 +120,40 @@ async def lifespan(_app):
     await services.aclose()
 
 
+DESCRIPTION = """\
+**Process-centric layer.** Shows the field to the user interfaces, now and in the past, with the weather:
+
+1. reads the field through the **field adapter**, and every 10 seconds records a sample of each zone in
+**history**;
+2. serves the current field, the recorded history, and the weather and forecast from the **weather adapter**;
+3. checks the caller with **identity**.
+
+**Called by:** the **dashboard**: its cards, charts, weather and the AI assistant's tools.
+
+**Access:** a user token (any role); `/field` also accepts a service token.
+
+**Times:** Europe/Rome."""
+
 app = create_app(title="Field insight",
-                 description="The field now and its history (every sample of a zone over a period); and the "
-                             "weather of any city. Needs a user token (any role); /field also a service token. "
-                             "Times are Europe/Rome.",
+                 description=DESCRIPTION,
                  lifespan=lifespan)
 
 
-@app.get("/field", dependencies=[Depends(signed_in_or_service)])
+@app.get("/field", summary="The field now", dependencies=[Depends(signed_in_or_service)])
 async def field():
-    """The field now: {zones, field_weather, rain_mode}. zones: each zone's view as the central node
-    reports it (soil median and sensors, air, vpd, sprinkler, rain, schedule mode, decision; see
-    docs/api/central-http.yaml), missing until central has its first readings; field_weather: the
-    weather at the field's place; rain_mode: auto, dry or rain."""
+    """Each zone's current state, the field's weather and the rain mode. The dashboard reads it every
+    second."""
     return await services.call("GET", f"{FIELD_ADAPTER_URL}/zones")
 
 
-@app.get("/history", dependencies=[Depends(signed_in)])
+@app.get("/history", summary="History of a zone", dependencies=[Depends(signed_in)])
 async def history(zone: Zone,
                   start: Optional[str] = Query(None, alias="from",
                                                description="YYYY-MM-DDTHH:MM, default 6 hours before `to`"),
                   end: Optional[str] = Query(None, alias="to", description="YYYY-MM-DDTHH:MM (excluded), default now")):
-    """Every sample of a zone in a period, oldest first, as recorded every `sample_s` seconds;
-    by default the last 6 hours. Each sample: `{at, soil, threshold, temperature, humidity, vpd, sprinkler, rain,
-    mode, reason, sensors}`: soil (median of the sensors) and threshold (below it the zone is
-    watered) in %, temperature degC, humidity % RH, vpd kPa, sprinkler and rain on (true) or off,
-    the schedule mode, central's decision reason and each soil sensor's value. A missing sample
-    means the system was off."""
+    """The samples of a zone in a period (default the last 6 hours), for charts and questions about the
+    past: soil and threshold (%), temperature, humidity, VPD, sprinkler, rain, mode, decision and each
+    sensor. A gap means the system was off."""
     start, end = period(start, end)
     params = {"zone": zone, "from": to_utc(start), "to": to_utc(end)}
     samples = [{k: v for k, v in s.items() if k != "zone"} | {"at": to_rome(s["at"])}
@@ -159,22 +166,19 @@ City = Query(None, min_length=1, max_length=100,
              description="A city, optionally with the country: Paris or Paris,FR. Default: the field's place")
 
 
-@app.get("/weather", dependencies=[Depends(signed_in)])
+@app.get("/weather", summary="Current weather", dependencies=[Depends(signed_in)])
 async def weather(city: Optional[str] = City):
-    """The current weather (OpenWeather) of a city, or of the field's own place: {raining,
-    description, temperature (degC), humidity (% RH), wind_speed (m/s), location, lat, lon,
-    updated_at}; 404 if the city is unknown. The field's sensors and rain follow its own place
-    whatever city a user looks at."""
+    """Current weather of a city, or of the field's place, from the weather adapter. 404 if the city is
+    unknown."""
     reading = await services.call("GET", f"{WEATHER_ADAPTER_URL}/weather", params={"city": city} if city else None)
     return reading | {"updated_at": to_rome(reading["updated_at"])}
 
 
-@app.get("/forecast", dependencies=[Depends(signed_in)])
+@app.get("/forecast", summary="Weather forecast", dependencies=[Depends(signed_in)])
 async def forecast(city: Optional[str] = City,
                    hours: int = Query(24, ge=3, le=120, description="How far ahead, in hours (steps of 3 h)")):
-    """The forecast (OpenWeather) every 3 hours of a city, or of the field's own place: {location,
-    lat, lon, steps: [{time (YYYY-MM-DDTHH:MM), raining, description, temperature, humidity,
-    wind_speed, rain_probability (%)}]}; 404 if the city is unknown."""
+    """3-hourly forecast of a city, or of the field's place, from the weather adapter. 404 if the city is
+    unknown."""
     params = {"hours": hours} | ({"city": city} if city else {})
     return await services.call("GET", f"{WEATHER_ADAPTER_URL}/forecast", params=params)
 

@@ -94,20 +94,28 @@ def _get(conn, window_id):
     return row
 
 
+DESCRIPTION = """\
+**Data layer.** Stores the suspend and irrigate windows of each zone. Outside every window a zone is in auto.
+
+**Called by:** **irrigation_control** (adds, reads and deletes windows) and **scheduler** (reads them to work
+out each zone's mode).
+
+**Access:** a service token.
+
+**Times:** Europe/Rome."""
+
 app = create_app(title="Schedule service",
-                 description="Suspend/irrigate windows per zone, in Europe/Rome time. Outside every window a zone is "
-                             "in auto (the central node decides). Every /windows route needs a service token "
-                             "(`python -m common.tokens <name>`).")
+                 description=DESCRIPTION)
 service = [Depends(require_service)]
 
 
-@app.get("/windows", tags=["windows"], dependencies=service)
+@app.get("/windows", summary="List windows", tags=["windows"], dependencies=service)
 def list_windows(zone: Optional[str] = None,
                  start: Optional[str] = Query(None, alias="from", description="once windows ending after this"),
                  end: Optional[str] = Query(None, alias="to", description="once windows starting before this"),
                  conn=DB):
-    """The windows of a zone, or of every zone. `from`/`to` (YYYY-MM-DD[THH:MM], Rome time) keep
-    the one-off windows overlapping that period; weekly windows are always returned."""
+    """The stored windows, optionally of one zone. `from` and `to` keep only the one-off windows in that
+    period; weekly windows are always included."""
     sql, args = "SELECT * FROM windows WHERE 1=1", []
     try:
         if zone:
@@ -121,13 +129,15 @@ def list_windows(zone: Optional[str] = None,
     return [window_out(r) for r in conn.execute(sql + " ORDER BY id", args)]
 
 
-@app.get("/windows/{window_id}", tags=["windows"], dependencies=service)
+@app.get("/windows/{window_id}", summary="Get a window", tags=["windows"], dependencies=service)
 def get_window(window_id: int, conn=DB):
+    """One window, e.g. to describe it before deleting it."""
     return window_out(_get(conn, window_id))
 
 
-@app.post("/windows", status_code=201, tags=["windows"], dependencies=service)
+@app.post("/windows", summary="Add a window", status_code=201, tags=["windows"], dependencies=service)
 def create_window(body: NewWindow = Body(openapi_examples=EXAMPLES), conn=DB):
+    """Stores a window for one zone, with the email of the user who asked."""
     cur = conn.execute(
         "INSERT INTO windows (zone, mode, repeat, start_at, end_at, days, note, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (body.zone, body.mode, body.repeat, body.start, body.end,
@@ -135,8 +145,9 @@ def create_window(body: NewWindow = Body(openapi_examples=EXAMPLES), conn=DB):
     return window_out(_get(conn, cur.lastrowid))
 
 
-@app.delete("/windows/{window_id}", status_code=204, tags=["windows"], dependencies=service)
+@app.delete("/windows/{window_id}", summary="Delete a window", status_code=204, tags=["windows"], dependencies=service)
 def delete_window(window_id: int, conn=DB):
+    """Deletes a window, every occurrence if weekly."""
     _get(conn, window_id)
     conn.execute("DELETE FROM windows WHERE id = ?", (window_id,))
 

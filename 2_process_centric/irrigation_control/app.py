@@ -108,12 +108,22 @@ async def lifespan(_app):
     await services.aclose()
 
 
-app = create_app(title="Irrigation control",
-                 description="Schedules suspend/irrigate windows per zone and applies them to the field, and sets the "
-                             "rain override of the field simulator. Needs a user token (the dashboard session); "
-                             "viewers can read, operators and admins can change. Times are Europe/Rome, "
-                             "YYYY-MM-DDTHH:MM.",
-                 lifespan=lifespan)
+DESCRIPTION = """\
+**Process-centric layer.** Lets users schedule when each zone is irrigated or suspended.
+For every change it:
+
+1. checks the user with **identity** and the command with **command_policy**;
+2. saves the window in **schedule**;
+3. applies the mode computed by **scheduler** through the **field adapter**;
+4. tells **notification** about the change.
+
+It also sets the rain override of the field simulator. It is called by the dashboard.
+
+**Access:** a user token (the dashboard session). Viewers can read; operators and admins can also make changes.
+
+**Times:** Europe/Rome, `YYYY-MM-DDTHH:MM`."""
+
+app = create_app(title="Irrigation control", description=DESCRIPTION, lifespan=lifespan)
 
 
 # ---- schedules
@@ -137,16 +147,10 @@ EXAMPLES = {
 }
 
 
-@app.post("/schedules", status_code=201, tags=["schedules"])
+@app.post("/schedules", summary="Schedule a window", status_code=201, tags=["schedules"])
 async def create_schedule(body: ScheduleIn = Body(openapi_examples=EXAMPLES), token=Depends(user_token)):
-    """Schedule a suspend or irrigate window on one or more zones (operator or admin).
-
-    1. identity: who the user is and their current role
-    2. command policy: role, zones, window not over already
-    3. schedule: store one window per zone
-    4. scheduler + field adapter: apply the resulting modes now
-    5. notification: tell the linked Telegram chats
-    """
+    """Adds a suspend or irrigate window on one or more zones and applies it to the field at once (operator
+    or admin). The linked Telegram chats are notified."""
     user, checked = await allowed("schedule.add", token, body.model_dump())
     zones = checked["zones"]
     fields = body.model_dump(exclude={"zones"}) | {"start": checked["start"], "created_by": user["email"]}
@@ -158,17 +162,13 @@ async def create_schedule(body: ScheduleIn = Body(openapi_examples=EXAMPLES), to
     return {"windows": windows, "modes": {z: modes[z] for z in zones}, "applied": applied}
 
 
-@app.get("/schedules", tags=["schedules"])
+@app.get("/schedules", summary="Schedule of a period", tags=["schedules"])
 async def list_schedules(start: Optional[str] = Query(None, alias="from", description="YYYY-MM-DD[THH:MM], default today"),
                          end: Optional[str] = Query(None, alias="to", description="Excluded, default 7 days after from"),
                          zone: Optional[str] = Query(None, description="Only this zone"),
                          token=Depends(user_token)):
-    """The schedule of a period, for the calendar (any signed-in user):
-    `now` the current mode of each zone, `timeline` the effective modes (overlaps resolved:
-    suspend > irrigate > auto) and `windows` what was scheduled, with the id to delete it.
-
-    1. identity: the user  2. command policy  3. scheduler: modes, timeline and occurrences, in parallel
-    """
+    """The calendar of a period (any user): each zone's current mode, the effective modes over time and the
+    scheduled windows, with the id needed to delete them."""
     await allowed("schedule.read", token, {"zone": zone})
     zone_only = {"zone": zone} if zone else {}
     period = {k: v for k, v in (("from", start), ("to", end)) if v} | zone_only
@@ -181,13 +181,10 @@ async def list_schedules(start: Optional[str] = Query(None, alias="from", descri
             "timeline": timeline["zones"], "windows": occurrences["occurrences"]}
 
 
-@app.delete("/schedules/{window_id}", tags=["schedules"])
+@app.delete("/schedules/{window_id}", summary="Delete a window", tags=["schedules"])
 async def delete_schedule(window_id: int, token=Depends(user_token)):
-    """Delete a window, every occurrence of it for a weekly one (operator or admin).
-
-    1. identity  2. command policy  3. schedule: delete  4. scheduler + field adapter: apply now
-    5. notification: tell the linked Telegram chats
-    """
+    """Removes a window, every occurrence if weekly, and applies the change to the field at once (operator
+    or admin). The linked Telegram chats are notified."""
     user, _ = await allowed("schedule.delete", token)
     window = await services.call("GET", f"{SCHEDULE_URL}/windows/{window_id}")
     await services.call("DELETE", f"{SCHEDULE_URL}/windows/{window_id}")
@@ -202,13 +199,10 @@ class RainModeIn(BaseModel):
         description="auto: it rains when it really rains at the field; dry: no rain; rain: rain on every zone")
 
 
-@app.put("/rain-mode", tags=["rain"])
+@app.put("/rain-mode", summary="Override the rain", tags=["rain"])
 async def set_rain_mode(body: RainModeIn, token=Depends(user_token)):
-    """Override the rain on every zone, a control of the field simulator (operator or admin).
-    It lasts until the mode is set back to auto.
-
-    1. identity  2. command policy  3. field adapter: publish the rain mode
-    """
+    """Forces rain or dry weather on the field simulator, or goes back to the real weather (operator or
+    admin). Passed on to the field adapter."""
     await allowed("rain.set", token)
     return await services.call("PUT", f"{FIELD_ADAPTER_URL}/rain-mode", json={"mode": body.mode})
 

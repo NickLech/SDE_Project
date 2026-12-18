@@ -55,16 +55,26 @@ def sample_out(row):
             "sensors": json.loads(row["sensors"])}
 
 
+DESCRIPTION = """\
+**Data layer.** Stores a sample of every zone every 10 seconds (soil, threshold, air, VPD, sprinkler, rain,
+mode), kept for 30 days by default.
+
+**Called by:** **field_insight**, which records the samples and reads them for charts and questions about the
+past.
+
+**Access:** a service token.
+
+**Times:** UTC."""
+
 app = create_app(title="History service",
-                 description="Samples of every zone over time. Every route except /health needs a service token "
-                             "(`python -m common.tokens <name>`). Times are UTC.")
+                 description=DESCRIPTION)
 service = [Depends(require_service)]
 
 
-@app.post("/samples", status_code=204, dependencies=service)
+@app.post("/samples", summary="Store samples", status_code=204, dependencies=service)
 def add_samples(samples: list[Sample], conn=DB):
-    """Store a batch of samples (one per zone, the same time). The samples of those zones older
-    than RETENTION_DAYS are deleted in the same go."""
+    """Saves one sample per zone, all with the same time. Samples older than the retention period are
+    removed."""
     conn.executemany(
         "INSERT OR REPLACE INTO samples VALUES (:zone, :at, :soil, :threshold, :temperature, :humidity, :vpd, "
         ":sprinkler, :rain, :mode, :reason, :sensors)",
@@ -74,12 +84,12 @@ def add_samples(samples: list[Sample], conn=DB):
     conn.executemany("DELETE FROM samples WHERE zone = ? AND at < ?", [(z, cutoff) for z in {s.zone for s in samples}])
 
 
-@app.get("/samples", dependencies=service)
+@app.get("/samples", summary="Get samples", dependencies=service)
 def get_samples(zone: str,
                 start: Optional[UtcTime] = Query(None, alias="from", description="Included, default the oldest"),
                 end: Optional[UtcTime] = Query(None, alias="to", description="Excluded, default the newest"),
                 conn=DB):
-    """The samples of a zone in [from, to), oldest first, e.g. from=2026-12-04T10:00:00Z."""
+    """The samples of a zone in a period, oldest first."""
     sql, params = "SELECT * FROM samples WHERE zone = ?", [zone]
     if start:
         sql, params = sql + " AND at >= ?", params + [start]

@@ -128,17 +128,26 @@ def poll_field():
 
 
 # ---- API
+DESCRIPTION = """\
+**Adapter layer.** Gets the current weather and the forecast from **OpenWeather**, for the field's place or
+any city. It also publishes the field's weather over MQTT, where the simulated sensors and the central node
+read it.
+
+**Called by:** **field_insight**.
+
+**Access:** a service token."""
+
 app = create_app(title="Weather adapter",
-                 description="Current weather and forecast from OpenWeather, for the field's place or any city. "
-                             "Every route except /health needs a service token (`python -m common.tokens <name>`).")
+                 description=DESCRIPTION)
 City = Query(None, min_length=1, max_length=100,
              description="A city, optionally with the country: Paris or Paris,FR. Default: the field's place")
 
 
-@app.get("/weather", dependencies=[Depends(require_service)])
+@app.get("/weather", summary="Current weather", dependencies=[Depends(require_service)])
 def get_weather(city: Optional[str] = City):
-    """Current weather: {raining, description, temperature (degC), humidity (% RH), wind_speed (m/s),
-    location, lat, lon, updated_at (UTC)}. 404 if the city is unknown, 503 before the field's first reading."""
+    """Current conditions of a city, or of the field's place: `raining`, `description`, `temperature` (°C),
+    `humidity` (%), `wind_speed` (m/s), `location`, `lat`, `lon`, `updated_at`. 404 if the city is
+    unknown."""
     if city:
         return current(cached("weather", {"q": city.strip()}))
     if field_weather is None:
@@ -146,11 +155,12 @@ def get_weather(city: Optional[str] = City):
     return field_weather
 
 
-@app.get("/forecast", dependencies=[Depends(require_service)])
+@app.get("/forecast", summary="Weather forecast", dependencies=[Depends(require_service)])
 def get_forecast(city: Optional[str] = City,
                  hours: int = Query(24, ge=3, le=120, description="How far ahead, in hours (steps of 3 h)")):
-    """Forecast every 3 hours: {location, lat, lon, steps: [{time (YYYY-MM-DDTHH:MM, Europe/Rome), raining,
-    description, temperature, humidity, wind_speed, rain_probability (%)}]}. 404 if the city is unknown."""
+    """3-hourly forecast of a city, or of the field's place, up to `hours` ahead. Each step has `time`
+    (Rome), `raining`, `description`, `temperature`, `humidity`, `wind_speed` and `rain_probability`
+    (%). 404 if the city is unknown."""
     return forecast(cached("forecast", {"q": city.strip()} if city else FIELD_PLACE), hours)
 
 

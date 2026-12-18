@@ -1,13 +1,22 @@
 openapi: 3.1.0
 info:
   title: Command policy
-  description: Decides whether a user may give a command and whether the command makes sense. Every route except
-    /health needs a service token (`python -m common.tokens <name>`).
+  description: '**Business-logic layer.** Decides whether a user may run a command and whether the command makes sense:
+    the
+
+    role is high enough, the zones exist, the times are valid and not already past.
+
+
+    **Called by:** **irrigation_control**, before every read or change.
+
+
+    **Access:** a service token.'
   version: '1.0'
 paths:
   /health:
     get:
-      summary: Health
+      summary: Health check
+      description: Used by Docker Compose to know the service is up.
       operationId: health_health_get
       responses:
         '200':
@@ -17,10 +26,10 @@ paths:
               schema: {}
   /check:
     post:
-      summary: Check
-      description: 'Allowed: {allowed: true, request} (schedule.add: zones without duplicates, start filled in).
+      summary: Check a command
+      description: 'Returns `allowed: true` with the request cleaned up, or `allowed: false` with the reason and the
 
-        Not allowed: {allowed: false, status, reason}.'
+        HTTP status to give the user.'
       operationId: check_check_post
       requestBody:
         content:
@@ -108,8 +117,7 @@ components:
           - type: integer
           - type: 'null'
           title: Status
-          description: 'Not allowed: the HTTP error the caller should give, 403 role, 404 unknown zone, 422 invalid
-            request'
+          description: 'Not allowed: the HTTP error the caller should give, 403 role, 404 unknown zone, 422 invalid request'
         reason:
           anyOf:
           - type: string
@@ -161,7 +169,7 @@ components:
       description: User or service JWT
       scheme: bearer
 servers:
-- url: http://localhost:5420
+- url: http://command_policy:5420
   description: Inside the compose network
 - url: http://localhost:5420
   description: From the host

@@ -1,18 +1,31 @@
 openapi: 3.1.0
 info:
   title: Central node
-  description: 'Central node of the simulated field. Every second, for each zone, it fuses the soil readings (median),
-    reads the air sensors, computes the VPD, decides the irrigation, commands the sprinkler and updates the view
-    served here. Its MQTT side is in docs/api/central-mqtt.yaml.
+  description: '**Simulated field.** The central node of the simulated irrigation field. Every second, for each zone,
+    it
+
+    combines the soil, temperature and humidity readings, decides whether to water and commands the sprinkler.
+
+    It receives the readings and each zone''s schedule mode over MQTT (see `central-mqtt.yaml`) and serves the
+
+    result here.
 
 
-    Decision precedence: manual > suspend > irrigate > auto. In auto the zone is watered when the soil median drops
-    below soil_threshold = 35 + 15 * (VPD - 0.8) %, and the irrigation stops at 70 % or when it rains.'
+    **Called by:** the **field adapter**, the only way the rest of the system reaches the field.
+
+
+    **Decision:** manual > suspend > irrigate > auto. In auto a zone is watered when its soil moisture drops below
+
+    `35 + 15 × (VPD − 0.8)` %, until it reaches 70 % or it rains.
+
+
+    **Access:** no token, the service is only reachable inside the compose network.'
   version: '1.0'
 paths:
   /health:
     get:
-      summary: Health
+      summary: Health check
+      description: Used by Docker Compose to know the service is up.
       operationId: health_health_get
       responses:
         '200':
@@ -22,10 +35,12 @@ paths:
               schema: {}
   /zones:
     get:
-      summary: Zones
-      description: 'The field weather and the current view of every zone. A zone is missing until central
+      summary: Current state of every zone
+      description: 'Each zone''s soil moisture, sensors, air, VPD, sprinkler, rain, schedule mode and latest decision,
 
-        has its first soil and air readings.'
+        plus the field''s weather. The field adapter reads it every second. A zone appears after its first
+
+        readings.'
       operationId: zones_zones_get
       responses:
         '200':
@@ -262,7 +277,7 @@ components:
       - decision
       title: Zone
 servers:
-- url: http://localhost:5100
+- url: http://central:5000
   description: Inside the compose network
 - url: http://localhost:5100
   description: From the host

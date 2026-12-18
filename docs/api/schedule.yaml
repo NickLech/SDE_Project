@@ -1,13 +1,25 @@
 openapi: 3.1.0
 info:
   title: Schedule service
-  description: Suspend/irrigate windows per zone, in Europe/Rome time. Outside every window a zone is in auto (the
-    central node decides). Every /windows route needs a service token (`python -m common.tokens <name>`).
+  description: '**Data layer.** Stores the suspend and irrigate windows of each zone. Outside every window a zone is
+    in auto.
+
+
+    **Called by:** **irrigation_control** (adds, reads and deletes windows) and **scheduler** (reads them to work
+
+    out each zone''s mode).
+
+
+    **Access:** a service token.
+
+
+    **Times:** Europe/Rome.'
   version: '1.0'
 paths:
   /health:
     get:
-      summary: Health
+      summary: Health check
+      description: Used by Docker Compose to know the service is up.
       operationId: health_health_get
       responses:
         '200':
@@ -19,10 +31,10 @@ paths:
     get:
       tags:
       - windows
-      summary: List Windows
-      description: 'The windows of a zone, or of every zone. `from`/`to` (YYYY-MM-DD[THH:MM], Rome time) keep
+      summary: List windows
+      description: 'The stored windows, optionally of one zone. `from` and `to` keep only the one-off windows in that
 
-        the one-off windows overlapping that period; weekly windows are always returned.'
+        period; weekly windows are always included.'
       operationId: list_windows_windows_get
       security:
       - HTTPBearer: []
@@ -70,7 +82,8 @@ paths:
     post:
       tags:
       - windows
-      summary: Create Window
+      summary: Add a window
+      description: Stores a window for one zone, with the email of the user who asked.
       operationId: create_window_windows_post
       security:
       - HTTPBearer: []
@@ -118,7 +131,8 @@ paths:
     get:
       tags:
       - windows
-      summary: Get Window
+      summary: Get a window
+      description: One window, e.g. to describe it before deleting it.
       operationId: get_window_windows__window_id__get
       security:
       - HTTPBearer: []
@@ -144,7 +158,8 @@ paths:
     delete:
       tags:
       - windows
-      summary: Delete Window
+      summary: Delete a window
+      description: Deletes a window, every occurrence if weekly.
       operationId: delete_window_windows__window_id__delete
       security:
       - HTTPBearer: []

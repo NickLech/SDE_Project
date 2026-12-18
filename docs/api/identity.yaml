@@ -1,13 +1,27 @@
 openapi: 3.1.0
 info:
   title: Identity service
-  description: Google login, users and roles, Telegram links. /users routes need a user token (most of them an admin's);
-    /telegram routes a service token.
+  description: '**Data layer.** Stores the users, their roles and their Telegram links, and issues the tokens that every
+
+    other service checks. Users sign in with **Google**.
+
+
+    **Called by:** the **dashboard** (sign-in, user management, Telegram linking), **irrigation_control** and
+
+    **field_insight** (who is calling), **telegram_assistant** (chat links) and **notification** (who receives
+
+    the alerts).
+
+
+    **Access:** `/auth` routes are public; `/users` routes need a user token (managing users needs an admin);
+
+    `/telegram` routes need a service token.'
   version: '1.0'
 paths:
   /health:
     get:
-      summary: Health
+      summary: Health check
+      description: Used by Docker Compose to know the service is up.
       operationId: health_health_get
       responses:
         '200':
@@ -19,7 +33,8 @@ paths:
     get:
       tags:
       - auth
-      summary: Login
+      summary: Sign in with Google
+      description: Redirects the browser to Google's sign-in page.
       operationId: login_auth_login_get
       parameters:
       - name: next
@@ -27,8 +42,10 @@ paths:
         required: false
         schema:
           type: string
+          description: Dashboard page to return to after signing in
           default: /
           title: Next
+        description: Dashboard page to return to after signing in
       responses:
         '200':
           description: Successful Response
@@ -45,7 +62,10 @@ paths:
     get:
       tags:
       - auth
-      summary: Callback
+      summary: Google sign-in callback
+      description: 'Where Google sends the user back. An allowed, active user gets a session and returns to the
+
+        dashboard.'
       operationId: callback_auth_callback_get
       responses:
         '200':
@@ -57,8 +77,8 @@ paths:
     post:
       tags:
       - auth
-      summary: Dev Login
-      description: 'Testing only (DEV_LOGIN=1): log in as an allowlisted email without Google.'
+      summary: Sign in without Google (testing)
+      description: 'Only with `DEV_LOGIN=1`: returns a token for an allowed, active email.'
       operationId: dev_login_auth_dev_login_post
       requestBody:
         content:
@@ -82,7 +102,8 @@ paths:
     post:
       tags:
       - auth
-      summary: Logout
+      summary: Sign out
+      description: Revokes the caller's token and clears the session cookie.
       operationId: logout_auth_logout_post
       responses:
         '200':
@@ -96,7 +117,8 @@ paths:
     get:
       tags:
       - users
-      summary: Me
+      summary: Current user
+      description: The caller's account and current role. Services call it to check who is making a request.
       operationId: me_users_me_get
       responses:
         '200':
@@ -110,7 +132,8 @@ paths:
     get:
       tags:
       - users
-      summary: List Users
+      summary: List users
+      description: All users, optionally only one role or only active ones (admin).
       operationId: list_users_users_get
       security:
       - HTTPBearer: []
@@ -150,7 +173,8 @@ paths:
     post:
       tags:
       - users
-      summary: Create User
+      summary: Add a user
+      description: Allows a new Google account to sign in, with a role (admin).
       operationId: create_user_users_post
       security:
       - HTTPBearer: []
@@ -176,7 +200,8 @@ paths:
     get:
       tags:
       - users
-      summary: Get User
+      summary: Get a user
+      description: One user's account (admin).
       operationId: get_user_users__user_id__get
       security:
       - HTTPBearer: []
@@ -202,7 +227,10 @@ paths:
     patch:
       tags:
       - users
-      summary: Patch User
+      summary: Change a user
+      description: 'Changes a user''s role, name or active state (admin). An inactive user can no longer sign in. The
+
+        last active admin cannot be demoted or deactivated.'
       operationId: patch_user_users__user_id__patch
       security:
       - HTTPBearer: []
@@ -234,7 +262,8 @@ paths:
     delete:
       tags:
       - users
-      summary: Delete User
+      summary: Remove a user
+      description: Deletes a user (admin). The last active admin cannot be removed.
       operationId: delete_user_users__user_id__delete
       security:
       - HTTPBearer: []
@@ -258,10 +287,10 @@ paths:
     post:
       tags:
       - telegram
-      summary: New Link Code
-      description: 'A one-time code to link a Telegram chat to the caller: send "/start <code>" to the bot
+      summary: Get a Telegram link code
+      description: 'A one-time code the caller sends to the bot (`/start <code>`) to link their chat. Used by the
 
-        before `expires_at` (UTC). It replaces the caller''s previous code.'
+        dashboard.'
       operationId: new_link_code_users_me_telegram_post
       responses:
         '201':
@@ -274,8 +303,8 @@ paths:
     delete:
       tags:
       - telegram
-      summary: Unlink Me
-      description: 'Unlink the caller''s Telegram chat: it receives nothing more.'
+      summary: Unlink my Telegram chat
+      description: Stops notifications to the caller's chat. Used by the dashboard.
       operationId: unlink_me_users_me_telegram_delete
       responses:
         '204':
@@ -286,10 +315,10 @@ paths:
     post:
       tags:
       - telegram
-      summary: Link
-      description: 'Link the chat to the user of the code (404 if the code is unknown or expired). The code
+      summary: Link a chat
+      description: 'Links a chat to the user of the code. Called by telegram_assistant when a user sends `/start
 
-        can be used once; the chat is taken away from any other user.'
+        <code>`.'
       operationId: link_telegram_link_post
       requestBody:
         content:
@@ -315,8 +344,8 @@ paths:
     get:
       tags:
       - telegram
-      summary: Recipients
-      description: 'Every active user with a linked chat: who receives the notifications.'
+      summary: Notification recipients
+      description: Every active user with a linked chat. Called by notification.
       operationId: recipients_telegram_recipients_get
       responses:
         '200':
@@ -330,12 +359,11 @@ paths:
     post:
       tags:
       - telegram
-      summary: Chat Token
-      description: 'A token of the user linked to this chat, valid TELEGRAM_TOKEN_TTL_S seconds: the bot
+      summary: Token of a chat's user
+      description: 'A short-lived token of the user linked to the chat, so the bot acts with that user''s role. Called
+        by
 
-        uses the dashboard with it, as that user and with that user''s role. 404 if the chat is
-
-        not linked, 403 if the account is not active. Returns {token, expires_at, user}.'
+        telegram_assistant. 404 if the chat is not linked, 403 if the account is not active.'
       operationId: chat_token_telegram__chat_id__token_post
       security:
       - HTTPBearer: []
@@ -362,8 +390,8 @@ paths:
     delete:
       tags:
       - telegram
-      summary: Unlink Chat
-      description: Unlink a chat (the user sent /stop to the bot); 404 if it is not linked. Returns its user.
+      summary: Unlink a chat
+      description: Called by telegram_assistant when the user sends `/stop`.
       operationId: unlink_chat_telegram__chat_id__delete
       security:
       - HTTPBearer: []

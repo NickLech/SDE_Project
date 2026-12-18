@@ -1,13 +1,19 @@
 openapi: 3.1.0
 info:
   title: Alert rules
-  description: Decides which changes are notified and writes the messages. Every route except /health needs a service
-    token (`python -m common.tokens <name>`).
+  description: '**Business-logic layer.** Decides which changes of the field deserve a notification, and writes the messages.
+
+
+    **Called by:** **notification**.
+
+
+    **Access:** a service token.'
   version: '1.0'
 paths:
   /health:
     get:
-      summary: Health
+      summary: Health check
+      description: Used by Docker Compose to know the service is up.
       operationId: health_health_get
       responses:
         '200':
@@ -17,10 +23,8 @@ paths:
               schema: {}
   /rules/schedule:
     post:
-      summary: Schedule Rule
-      description: 'Every change of the schedule is notified: one message per group of windows with the
-
-        same fields (one window per zone when added together).'
+      summary: Messages for a schedule change
+      description: One message for every window added or removed (windows added together on several zones share one).
       operationId: schedule_rule_rules_schedule_post
       requestBody:
         content:
@@ -62,10 +66,10 @@ paths:
       - HTTPBearer: []
   /rules/rain:
     post:
-      summary: Rain Rule
-      description: 'A zone that starts or stops raining is notified, with the cause: OpenWeather in auto,
+      summary: Messages for a rain change
+      description: 'One message when rain starts and one when it stops on some zones, with the cause: the real weather
 
-        the forced rain mode otherwise. A zone missing from `before` (first reading) is not.'
+        or the forced rain mode.'
       operationId: rain_rule_rules_rain_post
       requestBody:
         content:
@@ -298,7 +302,7 @@ components:
       description: User or service JWT
       scheme: bearer
 servers:
-- url: http://localhost:5410
+- url: http://alert_rules:5410
   description: Inside the compose network
 - url: http://localhost:5410
   description: From the host

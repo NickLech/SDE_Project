@@ -24,10 +24,10 @@ service = [Depends(require_service)]
 
 
 # ---- the user, from the dashboard (any role)
-@router.post("/users/me/telegram", status_code=201)
+@router.post("/users/me/telegram", summary="Get a Telegram link code", status_code=201)
 def new_link_code(ctx=Depends(current_user), db=DB):
-    """A one-time code to link a Telegram chat to the caller: send "/start <code>" to the bot
-    before `expires_at` (UTC). It replaces the caller's previous code."""
+    """A one-time code the caller sends to the bot (`/start <code>`) to link their chat. Used by the
+    dashboard."""
     user_id = ctx["row"]["id"]
     db.execute("DELETE FROM telegram_codes WHERE user_id = ? OR expires_at < ?", (user_id, now_iso()))
     code = secrets.token_urlsafe(9)      # 12 characters, A-Z a-z 0-9 - _ (what a Telegram /start link allows)
@@ -36,9 +36,9 @@ def new_link_code(ctx=Depends(current_user), db=DB):
     return {"code": code, "expires_at": expires}
 
 
-@router.delete("/users/me/telegram", status_code=204)
+@router.delete("/users/me/telegram", summary="Unlink my Telegram chat", status_code=204)
 def unlink_me(ctx=Depends(current_user), db=DB):
-    """Unlink the caller's Telegram chat: it receives nothing more."""
+    """Stops notifications to the caller's chat. Used by the dashboard."""
     row = ctx["row"]
     if row["telegram_chat_id"] is not None:
         db.execute("UPDATE users SET telegram_chat_id = NULL WHERE id = ?", (row["id"],))
@@ -51,10 +51,10 @@ class Link(BaseModel):
     chat_id: int = Field(description="The Telegram chat it came from")
 
 
-@router.post("/telegram/link", dependencies=service)
+@router.post("/telegram/link", summary="Link a chat", dependencies=service)
 def link(body: Link, db=DB):
-    """Link the chat to the user of the code (404 if the code is unknown or expired). The code
-    can be used once; the chat is taken away from any other user."""
+    """Links a chat to the user of the code. Called by telegram_assistant when a user sends `/start
+    <code>`."""
     user = db.execute("SELECT users.* FROM telegram_codes JOIN users ON users.id = telegram_codes.user_id "
                       "WHERE code = ? AND expires_at >= ?", (body.code, now_iso())).fetchone()
     if user is None:
@@ -68,19 +68,18 @@ def link(body: Link, db=DB):
     return user_out(db.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone())
 
 
-@router.get("/telegram/recipients", dependencies=service)
+@router.get("/telegram/recipients", summary="Notification recipients", dependencies=service)
 def recipients(db=DB):
-    """Every active user with a linked chat: who receives the notifications."""
+    """Every active user with a linked chat. Called by notification."""
     rows = db.execute("SELECT * FROM users WHERE active = 1 AND telegram_chat_id IS NOT NULL ORDER BY id")
     return [{"id": r["id"], "email": r["email"], "display_name": r["display_name"], "role": r["role"],
              "chat_id": r["telegram_chat_id"]} for r in rows]
 
 
-@router.post("/telegram/{chat_id}/token", dependencies=service)
+@router.post("/telegram/{chat_id}/token", summary="Token of a chat's user", dependencies=service)
 def chat_token(chat_id: int, db=DB):
-    """A token of the user linked to this chat, valid TELEGRAM_TOKEN_TTL_S seconds: the bot
-    uses the dashboard with it, as that user and with that user's role. 404 if the chat is
-    not linked, 403 if the account is not active. Returns {token, expires_at, user}."""
+    """A short-lived token of the user linked to the chat, so the bot acts with that user's role. Called by
+    telegram_assistant. 404 if the chat is not linked, 403 if the account is not active."""
     user = db.execute("SELECT * FROM users WHERE telegram_chat_id = ?", (chat_id,)).fetchone()
     if user is None:
         raise HTTPException(404, "this chat is not linked")
@@ -91,9 +90,9 @@ def chat_token(chat_id: int, db=DB):
     return {"token": token, "expires_at": expires, "user": user_out(user)}
 
 
-@router.delete("/telegram/{chat_id}", dependencies=service)
+@router.delete("/telegram/{chat_id}", summary="Unlink a chat", dependencies=service)
 def unlink_chat(chat_id: int, db=DB):
-    """Unlink a chat (the user sent /stop to the bot); 404 if it is not linked. Returns its user."""
+    """Called by telegram_assistant when the user sends `/stop`."""
     user = db.execute("SELECT * FROM users WHERE telegram_chat_id = ?", (chat_id,)).fetchone()
     if user is None:
         raise HTTPException(404, "this chat is not linked")

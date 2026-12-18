@@ -1,13 +1,22 @@
 openapi: 3.1.0
 info:
   title: LLM adapter
-  description: One chat API (text + tool calls) in front of an OpenAI-compatible LLM server. /chat needs a service
-    token (`python -m common.tokens <name>`).
+  description: '**Adapter layer.** One chat API in front of the **LLM server** (any OpenAI-compatible server): it passes
+    on
+
+    the conversation and the available tools, and returns the model''s answer or the tools it wants to call.
+
+
+    **Called by:** **telegram_assistant** (PICO''s conversations) and the **dashboard** (status menu).
+
+
+    **Access:** `/chat` needs a service token; `/config` is open.'
   version: '1.0'
 paths:
   /health:
     get:
-      summary: Health
+      summary: Health check
+      description: Used by Docker Compose to know the service is up.
       operationId: health_health_get
       responses:
         '200':
@@ -17,10 +26,11 @@ paths:
               schema: {}
   /config:
     get:
-      summary: Get Config
-      description: 'How the adapter is configured. model: LLM_MODEL, or else the first model the server lists
+      summary: Current configuration
+      description: 'The LLM server and the model in use; `model` is null when the server cannot be reached. Shown in
+        the
 
-        (asked once); null if the server cannot be reached.'
+        dashboard''s status menu.'
       operationId: get_config_config_get
       responses:
         '200':
@@ -30,10 +40,10 @@ paths:
               schema: {}
   /chat:
     post:
-      summary: Chat
-      description: 'Ask the model for its next step: the tools it wants to call before answering or, when
+      summary: Ask the model
+      description: 'Sends the conversation and the tools; returns the model''s answer, or the tool calls it wants first.
 
-        it has none, its answer.'
+        telegram_assistant repeats it until the model answers in words.'
       operationId: chat_chat_post
       requestBody:
         content:
@@ -211,7 +221,7 @@ components:
       description: User or service JWT
       scheme: bearer
 servers:
-- url: http://localhost:5530
+- url: http://llm_adapter:5530
   description: Inside the compose network
 - url: http://localhost:5530
   description: From the host

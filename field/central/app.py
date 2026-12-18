@@ -273,25 +273,34 @@ async def lifespan(_app):
     client.loop_stop()
 
 
+DESCRIPTION = f"""\
+**Simulated field.** The central node of the simulated irrigation field. Every second, for each zone, it
+combines the soil, temperature and humidity readings, decides whether to water and commands the sprinkler.
+It receives the readings and each zone's schedule mode over MQTT (see `central-mqtt.yaml`) and serves the
+result here.
+
+**Called by:** the **field adapter**, the only way the rest of the system reaches the field.
+
+**Decision:** manual > suspend > irrigate > auto. In auto a zone is watered when its soil moisture drops below
+`{SOIL_DRY_BASE} + {VPD_GAIN} × (VPD − {VPD_REF})` %, until it reaches {SOIL_STOP} % or it rains.
+
+**Access:** no token, the service is only reachable inside the compose network."""
+
 app = FastAPI(title="Central node", lifespan=lifespan,
-              description="Central node of the simulated field. Every second, for each zone, it fuses the soil "
-                          "readings (median), reads the air sensors, computes the VPD, decides the irrigation, "
-                          "commands the sprinkler and updates the view served here. Its MQTT side is in "
-                          "docs/api/central-mqtt.yaml.\n\nDecision precedence: manual > suspend > irrigate > auto. "
-                          f"In auto the zone is watered when the soil median drops below soil_threshold = "
-                          f"{SOIL_DRY_BASE} + {VPD_GAIN} * (VPD - {VPD_REF}) %, and the irrigation stops at "
-                          f"{SOIL_STOP} % or when it rains.")
+              description=DESCRIPTION)
 
 
-@app.get("/health")
+@app.get("/health", summary="Health check")
 def health():
+    """Used by Docker Compose to know the service is up."""
     return {"status": "ok"}
 
 
-@app.get("/zones")
+@app.get("/zones", summary="Current state of every zone")
 def zones() -> FieldView:
-    """The field weather and the current view of every zone. A zone is missing until central
-    has its first soil and air readings."""
+    """Each zone's soil moisture, sensors, air, VPD, sprinkler, rain, schedule mode and latest decision,
+    plus the field's weather. The field adapter reads it every second. A zone appears after its first
+    readings."""
     return {"field_weather": field_weather, "zones": views}
 
 

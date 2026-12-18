@@ -1,14 +1,24 @@
 openapi: 3.1.0
 info:
   title: Scheduler service
-  description: 'Resolves the schedule windows into the mode of each zone. Overlaps: suspend > irrigate > auto (auto
-    = no window, the central node decides). Times are Europe/Rome, YYYY-MM-DDTHH:MM. Every route except /health
-    needs a service token (`python -m common.tokens <name>`).'
+  description: '**Business-logic layer.** Turns the stored windows into the mode of each zone (auto, suspend or irrigate),
+
+    now or over a period. Where windows overlap, suspend > irrigate > auto.
+
+
+    **Called by:** **irrigation_control**. **Uses:** **schedule** (the windows).
+
+
+    **Access:** a service token.
+
+
+    **Times:** Europe/Rome, `YYYY-MM-DDTHH:MM`.'
   version: '1.0'
 paths:
   /health:
     get:
-      summary: Health
+      summary: Health check
+      description: Used by Docker Compose to know the service is up.
       operationId: health_health_get
       responses:
         '200':
@@ -20,10 +30,10 @@ paths:
     get:
       tags:
       - scheduler
-      summary: Modes
-      description: 'Mode of each zone at `at`: auto, suspend or irrigate, the windows giving it, until
+      summary: Mode of each zone
+      description: 'Each zone''s mode at a moment (default now), until when it lasts and what comes next.
 
-        when it lasts and the mode that follows (until/next_mode are null when nothing changes).'
+        irrigation_control applies it to the field.'
       operationId: modes_modes_get
       security:
       - HTTPBearer: []
@@ -65,12 +75,10 @@ paths:
     get:
       tags:
       - scheduler
-      summary: Get Timeline
-      description: 'Effective mode of each zone over a period, as consecutive segments that cover it
+      summary: Modes over a period
+      description: 'Each zone''s effective mode over a period, as consecutive segments with overlaps resolved. Used for
 
-        entirely (auto where no window applies), after resolving overlaps:
-
-        suspend > irrigate > auto.'
+        the calendar.'
       operationId: get_timeline_timeline_get
       security:
       - HTTPBearer: []
@@ -122,10 +130,10 @@ paths:
     get:
       tags:
       - scheduler
-      summary: Get Occurrences
-      description: 'Every occurrence of every window in the period (weekly windows expanded), before
+      summary: Windows in a period
+      description: 'Every occurrence of every window in the period (weekly windows expanded), with the id needed to
 
-        resolving overlaps: what the user scheduled, with the window_id to delete it.'
+        delete it. Used for the calendar.'
       operationId: get_occurrences_occurrences_get
       security:
       - HTTPBearer: []
@@ -395,7 +403,7 @@ components:
       description: User or service JWT
       scheme: bearer
 servers:
-- url: http://localhost:5400
+- url: http://scheduler:5400
   description: Inside the compose network
 - url: http://localhost:5400
   description: From the host

@@ -1,13 +1,27 @@
 openapi: 3.1.0
 info:
   title: Notification
-  description: Sends the changes of the field (schedule, rain) to every linked Telegram chat. POST /notify/schedule
-    needs a service token (`python -m common.tokens <name>`).
+  description: '**Process-centric layer.** Tells every user with a linked Telegram chat what changed in the field:
+
+
+    1. gets the change: a schedule change from **irrigation_control**, or a rain change it sees by watching the
+
+    **field adapter**;
+
+    2. asks **alert_rules** whether to notify it, and for the messages;
+
+    3. gets the linked chats from **identity**;
+
+    4. sends the messages through **telegram_adapter**.
+
+
+    **Access:** a service token.'
   version: '1.0'
 paths:
   /health:
     get:
-      summary: Health
+      summary: Health check
+      description: Used by Docker Compose to know the service is up.
       operationId: health_health_get
       responses:
         '200':
@@ -17,12 +31,10 @@ paths:
               schema: {}
   /notify/schedule:
     post:
-      summary: Schedule Changed
-      description: 'Notify a change of the schedule, done already: irrigation_control calls it after every
+      summary: Notify a schedule change
+      description: 'Called by irrigation_control after a window is added or removed. It answers at once; the messages
 
-        window added or removed, so only real changes are told. It answers at once; the messages go
-
-        out in the background, to every linked chat (the author''s too).'
+        are sent in the background.'
       operationId: schedule_changed_notify_schedule_post
       requestBody:
         content:
@@ -134,7 +146,7 @@ components:
       description: User or service JWT
       scheme: bearer
 servers:
-- url: http://localhost:5900
+- url: http://notification:5900
   description: Inside the compose network
 - url: http://localhost:5900
   description: From the host

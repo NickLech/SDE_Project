@@ -143,15 +143,22 @@ def from_openai(answer):
 
 
 # ---- API
+DESCRIPTION = """\
+**Adapter layer.** One chat API in front of the **LLM server** (any OpenAI-compatible server): it passes on
+the conversation and the available tools, and returns the model's answer or the tools it wants to call.
+
+**Called by:** **telegram_assistant** (PICO's conversations) and the **dashboard** (status menu).
+
+**Access:** `/chat` needs a service token; `/config` is open."""
+
 app = create_app(title="LLM adapter",
-                 description="One chat API (text + tool calls) in front of an OpenAI-compatible LLM server. "
-                             "/chat needs a service token (`python -m common.tokens <name>`).")
+                 description=DESCRIPTION)
 
 
-@app.get("/config")
+@app.get("/config", summary="Current configuration")
 async def get_config():
-    """How the adapter is configured. model: LLM_MODEL, or else the first model the server lists
-    (asked once); null if the server cannot be reached."""
+    """The LLM server and the model in use; `model` is null when the server cannot be reached. Shown in the
+    dashboard's status menu."""
     name = MODEL or found
     if not name and BASE_URL:
         try:
@@ -162,10 +169,10 @@ async def get_config():
             "temperature": float(TEMPERATURE) if TEMPERATURE else None, "reasoning_effort": EFFORT or None}
 
 
-@app.post("/chat", dependencies=[Depends(require_service)])
+@app.post("/chat", summary="Ask the model", dependencies=[Depends(require_service)])
 async def chat(body: Chat) -> Answer:
-    """Ask the model for its next step: the tools it wants to call before answering or, when
-    it has none, its answer."""
+    """Sends the conversation and the tools; returns the model's answer, or the tool calls it wants first.
+    telegram_assistant repeats it until the model answers in words."""
     name = await model()
     started = time.monotonic()
     options = ({"temperature": float(TEMPERATURE)} if TEMPERATURE else {}) | (

@@ -129,17 +129,26 @@ async def lifespan(_app):
     await services.aclose()
 
 
+DESCRIPTION = """\
+**Process-centric layer.** Tells every user with a linked Telegram chat what changed in the field:
+
+1. gets the change: a schedule change from **irrigation_control**, or a rain change it sees by watching the
+**field adapter**;
+2. asks **alert_rules** whether to notify it, and for the messages;
+3. gets the linked chats from **identity**;
+4. sends the messages through **telegram_adapter**.
+
+**Access:** a service token."""
+
 app = create_app(title="Notification",
-                 description="Sends the changes of the field (schedule, rain) to every linked Telegram chat. "
-                             "POST /notify/schedule needs a service token (`python -m common.tokens <name>`).",
+                 description=DESCRIPTION,
                  lifespan=lifespan)
 
 
-@app.post("/notify/schedule", status_code=202, dependencies=[Depends(require_service)])
+@app.post("/notify/schedule", summary="Notify a schedule change", status_code=202, dependencies=[Depends(require_service)])
 async def schedule_changed(change: ScheduleChange, background: BackgroundTasks):
-    """Notify a change of the schedule, done already: irrigation_control calls it after every
-    window added or removed, so only real changes are told. It answers at once; the messages go
-    out in the background, to every linked chat (the author's too)."""
+    """Called by irrigation_control after a window is added or removed. It answers at once; the messages
+    are sent in the background."""
     background.add_task(notify_schedule, change)
     return {"status": "queued"}
 

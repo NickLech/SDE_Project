@@ -92,9 +92,15 @@ def window_fields(window):
 
 
 # ---- API
+DESCRIPTION = """\
+**Business-logic layer.** Decides which changes of the field deserve a notification, and writes the messages.
+
+**Called by:** **notification**.
+
+**Access:** a service token."""
+
 app = create_app(title="Alert rules",
-                 description="Decides which changes are notified and writes the messages. Every route except "
-                             "/health needs a service token (`python -m common.tokens <name>`).")
+                 description=DESCRIPTION)
 service = [Depends(require_service)]
 
 SCHEDULE_EXAMPLE = {"added": {"summary": "Zone 2 paused until tomorrow 8:00", "value": {
@@ -106,10 +112,9 @@ RAIN_EXAMPLE = {"started": {"summary": "Rain on every zone", "value": {
     "mode": "auto", "description": "light rain", "place": "Trento"}}}
 
 
-@app.post("/rules/schedule", dependencies=service)
+@app.post("/rules/schedule", summary="Messages for a schedule change", dependencies=service)
 def schedule_rule(change: ScheduleChange = Body(openapi_examples=SCHEDULE_EXAMPLE)) -> Messages:
-    """Every change of the schedule is notified: one message per group of windows with the
-    same fields (one window per zone when added together)."""
+    """One message for every window added or removed (windows added together on several zones share one)."""
     groups = {}
     for window in change.windows:
         groups.setdefault(window.model_dump_json(exclude={"zone"}), []).append(window)
@@ -125,10 +130,10 @@ def schedule_rule(change: ScheduleChange = Body(openapi_examples=SCHEDULE_EXAMPL
     return {"messages": messages}
 
 
-@app.post("/rules/rain", dependencies=service)
+@app.post("/rules/rain", summary="Messages for a rain change", dependencies=service)
 def rain_rule(change: RainChange = Body(openapi_examples=RAIN_EXAMPLE)) -> Messages:
-    """A zone that starts or stops raining is notified, with the cause: OpenWeather in auto,
-    the forced rain mode otherwise. A zone missing from `before` (first reading) is not."""
+    """One message when rain starts and one when it stops on some zones, with the cause: the real weather
+    or the forced rain mode."""
     started = [zone for zone, on in change.after.items() if on and change.before.get(zone) is False]
     stopped = [zone for zone, on in change.after.items() if not on and change.before.get(zone) is True]
     if change.mode in (None, "auto"):

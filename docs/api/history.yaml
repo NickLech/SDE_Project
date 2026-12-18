@@ -1,13 +1,27 @@
 openapi: 3.1.0
 info:
   title: History service
-  description: Samples of every zone over time. Every route except /health needs a service token (`python -m common.tokens
-    <name>`). Times are UTC.
+  description: '**Data layer.** Stores a sample of every zone every 10 seconds (soil, threshold, air, VPD, sprinkler,
+    rain,
+
+    mode), kept for 30 days by default.
+
+
+    **Called by:** **field_insight**, which records the samples and reads them for charts and questions about the
+
+    past.
+
+
+    **Access:** a service token.
+
+
+    **Times:** UTC.'
   version: '1.0'
 paths:
   /health:
     get:
-      summary: Health
+      summary: Health check
+      description: Used by Docker Compose to know the service is up.
       operationId: health_health_get
       responses:
         '200':
@@ -17,10 +31,10 @@ paths:
               schema: {}
   /samples:
     post:
-      summary: Add Samples
-      description: 'Store a batch of samples (one per zone, the same time). The samples of those zones older
+      summary: Store samples
+      description: 'Saves one sample per zone, all with the same time. Samples older than the retention period are
 
-        than RETENTION_DAYS are deleted in the same go.'
+        removed.'
       operationId: add_samples_samples_post
       security:
       - HTTPBearer: []
@@ -43,8 +57,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
     get:
-      summary: Get Samples
-      description: The samples of a zone in [from, to), oldest first, e.g. from=2026-12-04T10:00:00Z.
+      summary: Get samples
+      description: The samples of a zone in a period, oldest first.
       operationId: get_samples_samples_get
       security:
       - HTTPBearer: []

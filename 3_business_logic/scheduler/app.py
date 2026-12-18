@@ -124,19 +124,26 @@ def _strings(item):
     return {k: localtime.fmt(v) if hasattr(v, "strftime") else v for k, v in item.items()}
 
 
+DESCRIPTION = """\
+**Business-logic layer.** Turns the stored windows into the mode of each zone (auto, suspend or irrigate),
+now or over a period. Where windows overlap, suspend > irrigate > auto.
+
+**Called by:** **irrigation_control**. **Uses:** **schedule** (the windows).
+
+**Access:** a service token.
+
+**Times:** Europe/Rome, `YYYY-MM-DDTHH:MM`."""
+
 app = create_app(title="Scheduler service",
-                 description="Resolves the schedule windows into the mode of each zone. Overlaps: suspend > irrigate "
-                             "> auto (auto = no window, the central node decides). Times are Europe/Rome, "
-                             "YYYY-MM-DDTHH:MM. Every route except /health needs a service token "
-                             "(`python -m common.tokens <name>`).")
+                 description=DESCRIPTION)
 router = APIRouter(tags=["scheduler"], dependencies=[Depends(require_service)])
 
 
-@router.get("/modes")
+@router.get("/modes", summary="Mode of each zone")
 def modes(at: Optional[str] = Query(None, description="Instant, YYYY-MM-DDTHH:MM (Rome). Default: now"),
           zone: Optional[str] = ZONE) -> Modes:
-    """Mode of each zone at `at`: auto, suspend or irrigate, the windows giving it, until
-    when it lasts and the mode that follows (until/next_mode are null when nothing changes)."""
+    """Each zone's mode at a moment (default now), until when it lasts and what comes next.
+    irrigation_control applies it to the field."""
     zones = _zones(zone)
     at = _time(at, localtime.now())
     windows = get_windows(start=localtime.fmt(at), zone=zone)
@@ -148,11 +155,10 @@ def modes(at: Optional[str] = Query(None, description="Instant, YYYY-MM-DDTHH:MM
     }
 
 
-@router.get("/timeline")
+@router.get("/timeline", summary="Modes over a period")
 def get_timeline(start: Optional[str] = FROM, end: Optional[str] = TO, zone: Optional[str] = ZONE) -> Timeline:
-    """Effective mode of each zone over a period, as consecutive segments that cover it
-    entirely (auto where no window applies), after resolving overlaps:
-    suspend > irrigate > auto."""
+    """Each zone's effective mode over a period, as consecutive segments with overlaps resolved. Used for
+    the calendar."""
     zones = _zones(zone)
     start, end = _period(start, end)
     occs = occurrences(get_windows(localtime.fmt(start), localtime.fmt(end), zone), start, end)
@@ -163,11 +169,11 @@ def get_timeline(start: Optional[str] = FROM, end: Optional[str] = TO, zone: Opt
     }
 
 
-@router.get("/occurrences")
+@router.get("/occurrences", summary="Windows in a period")
 def get_occurrences(start: Optional[str] = FROM, end: Optional[str] = TO,
                     zone: Optional[str] = ZONE) -> Occurrences:
-    """Every occurrence of every window in the period (weekly windows expanded), before
-    resolving overlaps: what the user scheduled, with the window_id to delete it."""
+    """Every occurrence of every window in the period (weekly windows expanded), with the id needed to
+    delete it. Used for the calendar."""
     zones = _zones(zone)
     start, end = _period(start, end)
     occs = occurrences(get_windows(localtime.fmt(start), localtime.fmt(end), zone), start, end)

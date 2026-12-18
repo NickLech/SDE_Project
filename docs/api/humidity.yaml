@@ -3,13 +3,12 @@ info:
   title: Humidity sensor
   version: "1.0"
   description: |
-    Air-humidity sensor of one zone of the simulated field (field/humidity/app.py).
-    It runs inside each zone container and is read by the central node over the field's
-    internal network; it is not published on the host.
+    **Simulated field.** The air-humidity sensor of one zone; every zone container runs one.
 
-    The value is the real relative humidity at the field place (OpenWeather, received from
-    the weather adapter on the MQTT topic field/weather/field), times a constant factor of
-    0.95..1.05 drawn from the zone name, at most 100.
+    **Read by:** the **central node**, every second, inside the field's network (not reachable from the host).
+
+    The value follows the real relative humidity at the field's place, published over MQTT by the **weather
+    adapter**, with a small fixed offset per zone (within ±5 %, at most 100 %).
 servers:
   - url: http://{zone}:5002
     variables:

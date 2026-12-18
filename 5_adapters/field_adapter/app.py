@@ -76,7 +76,8 @@ client.on_connect, client.on_message = on_connect, on_message
 
 class Mode(BaseModel):
     mode: Literal["auto", "suspend", "irrigate"] = Field(
-        description="auto: the central node decides; suspend: no irrigation; irrigate: sprinklers on for the whole period")
+        description="auto: the central node decides; suspend: no irrigation; irrigate: sprinklers on for the "
+                    "whole period")
     until: Optional[str] = Field(None, description="When the mode ends, YYYY-MM-DDTHH:MM (Rome); shown, not enforced")
 
 
@@ -102,37 +103,47 @@ RAIN_EXAMPLES = {
     "auto": {"summary": "Follow the real weather again", "value": {"mode": "auto"}},
 }
 
+DESCRIPTION = """\
+**Adapter layer.** The REST gateway to the simulated IoT field. It reads the field's state from the
+**central node** and sends it commands over **MQTT**: each zone's irrigation mode and the rain override.
+
+**Called by:** **irrigation_control** (applies the schedule, sets the rain override), **field_insight** (shows
+and records the field) and **notification** (watches the rain).
+
+**Access:** a service token."""
+
 app = create_app(title="Field adapter",
-                 description="REST access to the IoT field. Every route except /health needs a service token "
-                             "(`python -m common.tokens <name>`).")
+                 description=DESCRIPTION)
 
 
-@app.get("/modes", dependencies=[Depends(require_service)])
+@app.get("/modes", summary="Current mode of every zone", dependencies=[Depends(require_service)])
 def get_modes() -> dict[str, Mode]:
-    """Current mode of every zone (auto if never set)."""
+    """The irrigation mode last set on each zone (auto if never set). irrigation_control compares it with
+    the scheduled one."""
     return modes
 
 
-@app.get("/zones", dependencies=[Depends(require_service)])
+@app.get("/zones", summary="Current state of the field", dependencies=[Depends(require_service)])
 def get_zones():
-    """What the central node reports now (its GET /zones: field_weather and the view of each zone, see
-    docs/api/central-http.yaml), plus rain_mode. A zone is missing until central has its first readings."""
+    """Each zone's state as the central node reports it, the field's weather and the rain mode. A zone
+    appears after its first readings."""
     with urllib.request.urlopen(f"{CENTRAL_URL}/zones", timeout=3) as response:
         return {**json.load(response), "rain_mode": rain_mode}
 
 
-@app.put("/zones/{zone}/mode", dependencies=[Depends(require_service)])
+@app.put("/zones/{zone}/mode", summary="Set a zone's mode", dependencies=[Depends(require_service)])
 def set_mode(zone: Zone, body: Mode = Body(openapi_examples=EXAMPLES)) -> ZoneMode:
-    """Set the irrigation mode of a zone, where the central node reads it."""
+    """Sends a zone's irrigation mode (auto, suspend or irrigate) to the central node, which applies it at
+    once. Called by irrigation_control when the schedule changes."""
     modes[zone] = body.model_dump()
     publish(MODE_TOPIC.format(zone=zone), modes[zone]).wait_for_publish()
     return {"zone": zone, **modes[zone]}
 
 
-@app.put("/rain-mode", dependencies=[Depends(require_service)])
+@app.put("/rain-mode", summary="Override the rain", dependencies=[Depends(require_service)])
 def set_rain_mode(body: RainMode = Body(openapi_examples=RAIN_EXAMPLES)) -> RainModeOut:
-    """Override the rain on every zone (a control of the field simulator), or follow the real weather
-    again (auto). The rain state of every zone is published at once."""
+    """Forces rain or dry weather on every zone of the simulator, or goes back to the real weather (auto).
+    Called by irrigation_control."""
     global rain_mode
     rain_mode = body.mode
     for message in [publish(RAIN_MODE_TOPIC, {"mode": rain_mode}), *publish_rain()]:

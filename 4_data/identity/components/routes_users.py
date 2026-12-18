@@ -40,14 +40,16 @@ def _get(db, user_id):
     return row
 
 
-@router.get("/users/me")
+@router.get("/users/me", summary="Current user")
 def me(ctx=Depends(current_user)):
+    """The caller's account and current role. Services call it to check who is making a request."""
     return user_out(ctx["row"])
 
 
-@router.get("/users")
+@router.get("/users", summary="List users")
 def list_users(role: Optional[Role] = None, active: Optional[bool] = None,
                _=Depends(user_role("admin")), db=DB):
+    """All users, optionally only one role or only active ones (admin)."""
     sql, args = "SELECT * FROM users WHERE 1=1", []
     if role:
         sql += " AND role = ?"
@@ -58,8 +60,9 @@ def list_users(role: Optional[Role] = None, active: Optional[bool] = None,
     return [user_out(r) for r in db.execute(sql + " ORDER BY id", args)]
 
 
-@router.post("/users", status_code=201)
+@router.post("/users", summary="Add a user", status_code=201)
 def create_user(body: NewUser, ctx=Depends(user_role("admin")), db=DB):
+    """Allows a new Google account to sign in, with a role (admin)."""
     try:
         cur = db.execute("INSERT INTO users (email, role, display_name) VALUES (?, ?, ?)",
                          (body.email, body.role, body.display_name))
@@ -69,13 +72,16 @@ def create_user(body: NewUser, ctx=Depends(user_role("admin")), db=DB):
     return user_out(_get(db, cur.lastrowid))
 
 
-@router.get("/users/{user_id}")
+@router.get("/users/{user_id}", summary="Get a user")
 def get_user(user_id: int, _=Depends(user_role("admin")), db=DB):
+    """One user's account (admin)."""
     return user_out(_get(db, user_id))
 
 
-@router.patch("/users/{user_id}")
+@router.patch("/users/{user_id}", summary="Change a user")
 def patch_user(user_id: int, body: UserPatch, ctx=Depends(user_role("admin")), db=DB):
+    """Changes a user's role, name or active state (admin). An inactive user can no longer sign in. The
+    last active admin cannot be demoted or deactivated."""
     row = _get(db, user_id)
     new_role = body.role if body.role is not None else row["role"]
     new_active = body.active if body.active is not None else bool(row["active"])
@@ -91,8 +97,9 @@ def patch_user(user_id: int, body: UserPatch, ctx=Depends(user_role("admin")), d
     return user_out(_get(db, user_id))
 
 
-@router.delete("/users/{user_id}", status_code=204)
+@router.delete("/users/{user_id}", summary="Remove a user", status_code=204)
 def delete_user(user_id: int, ctx=Depends(user_role("admin")), db=DB):
+    """Deletes a user (admin). The last active admin cannot be removed."""
     row = _get(db, user_id)
     if row["role"] == "admin" and row["active"] and active_admins_except(db, user_id) == 0:
         raise HTTPException(409, "cannot delete the last active admin")

@@ -3,11 +3,11 @@ info:
   title: Field adapter (MQTT)
   version: "1.0"
   description: |
-    MQTT side of the field adapter (5_adapters/field_adapter/app.py); its REST API is in
-    field-adapter.yaml. It publishes what its REST routes set, retained, and the rain state of
-    every zone: the override in rain mode dry or rain, the real weather ("raining" of
-    field/weather/field) in auto. It also subscribes to its own topics, so after a restart it
-    still knows the modes.
+    **Adapter layer.** The MQTT side of the field adapter; its REST API is in `field-adapter.yaml`.
+
+    It publishes what its REST routes set, each zone's irrigation mode and the rain mode, for the **central
+    node**. It also publishes whether it rains on each zone, for central and the soil sensors: the forced
+    rain or dry weather, or in auto the real weather from the **weather adapter**.
 servers:
   broker:
     host: broker:1883

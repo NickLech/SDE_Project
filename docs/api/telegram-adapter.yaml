@@ -1,13 +1,22 @@
 openapi: 3.1.0
 info:
   title: Telegram adapter
-  description: Sends messages to Telegram chats and reads what users send to the bot. Every route except /health
-    needs a service token (`python -m common.tokens <name>`).
+  description: '**Adapter layer.** The only service that talks to the **Telegram Bot API**: it sends messages and pictures
+    to
+
+    chats and collects what users send to the bot.
+
+
+    **Called by:** **telegram_assistant** (PICO''s conversations) and **notification** (field alerts).
+
+
+    **Access:** a service token. Without a bot token configured, every route answers 503.'
   version: '1.0'
 paths:
   /health:
     get:
-      summary: Health
+      summary: Health check
+      description: Used by Docker Compose to know the service is up.
       operationId: health_health_get
       responses:
         '200':
@@ -17,8 +26,8 @@ paths:
               schema: {}
   /messages:
     post:
-      summary: Send Message
-      description: Send a text to a chat. Returns the id Telegram gave the message.
+      summary: Send a message
+      description: Sends a text to a chat, optionally with a row of buttons. Returns the message id.
       operationId: send_message_messages_post
       requestBody:
         content:
@@ -42,10 +51,10 @@ paths:
       - HTTPBearer: []
   /messages/{chat_id}/{message_id}:
     patch:
-      summary: Edit Message
-      description: 'Remove the buttons of a message and, if a text is given, replace its text (e.g. a
+      summary: Edit a message
+      description: 'Removes a message''s buttons and, if a text is given, replaces its text, e.g. once Confirm is
 
-        question answered with a button).'
+        pressed.'
       operationId: edit_message_messages__chat_id___message_id__patch
       security:
       - HTTPBearer: []
@@ -79,8 +88,8 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
   /photos:
     post:
-      summary: Send Photo
-      description: Send a picture to a chat. Returns the id Telegram gave the message.
+      summary: Send a picture
+      description: Sends an image, such as a chart, to a chat. Returns the message id.
       operationId: send_photo_photos_post
       requestBody:
         content:
@@ -104,8 +113,8 @@ paths:
       - HTTPBearer: []
   /chats/{chat_id}/typing:
     post:
-      summary: Typing
-      description: Show "typing…" in the chat for about 5 seconds, or until the bot's next message.
+      summary: Show “typing…”
+      description: Shows that the bot is writing while it prepares an answer.
       operationId: typing_chats__chat_id__typing_post
       security:
       - HTTPBearer: []
@@ -127,8 +136,8 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
   /profile:
     put:
-      summary: Set Profile
-      description: Set the bot's descriptions (an empty one is removed).
+      summary: Set the bot's description
+      description: Sets the texts Telegram shows before a user starts the bot. An empty text removes it.
       operationId: set_profile_profile_put
       requestBody:
         content:
@@ -149,14 +158,10 @@ paths:
       - HTTPBearer: []
   /updates:
     get:
-      summary: Get Updates
-      description: 'What was sent to the bot since `offset`, oldest first, waiting up to `timeout` seconds
+      summary: Read incoming messages
+      description: 'Messages and button presses sent to the bot since `offset`, waiting up to `timeout` seconds for new
 
-        for something: [{update_id, chat_id, text, button}]. A message has its text (null if not
-
-        text) and button null; a press of a button sent with POST /messages has text null and
-
-        button {data, message_id} (the message it is under).'
+        ones. telegram_assistant calls it in a loop.'
       operationId: get_updates_updates_get
       security:
       - HTTPBearer: []
@@ -227,8 +232,8 @@ components:
         html:
           type: boolean
           title: Html
-          description: 'true: the text uses Telegram''s HTML (<b>, <i>, <code>; < > & written &lt; &gt; &amp;);
-            false: plain text'
+          description: 'true: the text uses Telegram''s HTML (<b>, <i>, <code>; < > & written &lt; &gt; &amp;); false:
+            plain text'
           default: false
       type: object
       title: Edit
@@ -255,8 +260,8 @@ components:
         html:
           type: boolean
           title: Html
-          description: 'true: the text uses Telegram''s HTML (<b>, <i>, <code>; < > & written &lt; &gt; &amp;);
-            false: plain text'
+          description: 'true: the text uses Telegram''s HTML (<b>, <i>, <code>; < > & written &lt; &gt; &amp;); false:
+            plain text'
           default: false
         buttons:
           anyOf:
@@ -336,7 +341,7 @@ components:
       description: User or service JWT
       scheme: bearer
 servers:
-- url: http://localhost:5520
+- url: http://telegram_adapter:5520
   description: Inside the compose network
 - url: http://localhost:5520
   description: From the host

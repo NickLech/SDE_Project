@@ -3,11 +3,11 @@ info:
   title: Weather adapter (MQTT)
   version: "1.0"
   description: |
-    MQTT side of the weather adapter (5_adapters/weather_adapter/app.py); its REST API is in
-    weather-adapter.yaml. Every WEATHER_POLL_S seconds (default 600) it reads the current
-    weather of the field's place (WEATHER_LAT, WEATHER_LON) from OpenWeather and publishes it,
-    retained. It publishes it again after every reconnection to the broker. If OpenWeather
-    cannot be reached, the last reading stays.
+    **Adapter layer.** The MQTT side of the weather adapter; its REST API is in `weather-adapter.yaml`.
+
+    Every 10 minutes it reads the current weather at the field's place from **OpenWeather** and publishes it,
+    retained, for the simulated **temperature and humidity sensors**, the **central node** and the **field
+    adapter**. If OpenWeather cannot be reached, the last reading stays.
 servers:
   broker:
     host: broker:1883

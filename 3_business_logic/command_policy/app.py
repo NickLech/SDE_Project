@@ -111,15 +111,22 @@ def decide(command):
 
 
 # ---- API
+DESCRIPTION = """\
+**Business-logic layer.** Decides whether a user may run a command and whether the command makes sense: the
+role is high enough, the zones exist, the times are valid and not already past.
+
+**Called by:** **irrigation_control**, before every read or change.
+
+**Access:** a service token."""
+
 app = create_app(title="Command policy",
-                 description="Decides whether a user may give a command and whether the command makes sense. "
-                             "Every route except /health needs a service token (`python -m common.tokens <name>`).")
+                 description=DESCRIPTION)
 
 
-@app.post("/check", dependencies=[Depends(require_service)])
+@app.post("/check", summary="Check a command", dependencies=[Depends(require_service)])
 def check(command: Command = Body(openapi_examples=EXAMPLES)) -> Decision:
-    """Allowed: {allowed: true, request} (schedule.add: zones without duplicates, start filled in).
-    Not allowed: {allowed: false, status, reason}."""
+    """Returns `allowed: true` with the request cleaned up, or `allowed: false` with the reason and the
+    HTTP status to give the user."""
     try:
         return {"allowed": True, "request": decide(command)}
     except Denied as denied:

@@ -1,14 +1,33 @@
 openapi: 3.1.0
 info:
   title: Irrigation control
-  description: Schedules suspend/irrigate windows per zone and applies them to the field, and sets the rain override
-    of the field simulator. Needs a user token (the dashboard session); viewers can read, operators and admins can
-    change. Times are Europe/Rome, YYYY-MM-DDTHH:MM.
+  description: '**Process-centric layer.** Lets users schedule when each zone is irrigated or suspended.
+
+    For every change it:
+
+
+    1. checks the user with **identity** and the command with **command_policy**;
+
+    2. saves the window in **schedule**;
+
+    3. applies the mode computed by **scheduler** through the **field adapter**;
+
+    4. tells **notification** about the change.
+
+
+    It also sets the rain override of the field simulator. It is called by the dashboard.
+
+
+    **Access:** a user token (the dashboard session). Viewers can read; operators and admins can also make changes.
+
+
+    **Times:** Europe/Rome, `YYYY-MM-DDTHH:MM`.'
   version: '1.0'
 paths:
   /health:
     get:
-      summary: Health
+      summary: Health check
+      description: Used by Docker Compose to know the service is up.
       operationId: health_health_get
       responses:
         '200':
@@ -20,19 +39,10 @@ paths:
     post:
       tags:
       - schedules
-      summary: Create Schedule
-      description: 'Schedule a suspend or irrigate window on one or more zones (operator or admin).
+      summary: Schedule a window
+      description: 'Adds a suspend or irrigate window on one or more zones and applies it to the field at once (operator
 
-
-        1. identity: who the user is and their current role
-
-        2. command policy: role, zones, window not over already
-
-        3. schedule: store one window per zone
-
-        4. scheduler + field adapter: apply the resulting modes now
-
-        5. notification: tell the linked Telegram chats'
+        or admin). The linked Telegram chats are notified.'
       operationId: create_schedule_schedules_post
       security:
       - HTTPBearer: []
@@ -77,15 +87,11 @@ paths:
     get:
       tags:
       - schedules
-      summary: List Schedules
-      description: 'The schedule of a period, for the calendar (any signed-in user):
+      summary: Schedule of a period
+      description: 'The calendar of a period (any user): each zone''s current mode, the effective modes over time and
+        the
 
-        `now` the current mode of each zone, `timeline` the effective modes (overlaps resolved:
-
-        suspend > irrigate > auto) and `windows` what was scheduled, with the id to delete it.
-
-
-        1. identity: the user  2. command policy  3. scheduler: modes, timeline and occurrences, in parallel'
+        scheduled windows, with the id needed to delete them.'
       operationId: list_schedules_schedules_get
       security:
       - HTTPBearer: []
@@ -136,13 +142,10 @@ paths:
     delete:
       tags:
       - schedules
-      summary: Delete Schedule
-      description: 'Delete a window, every occurrence of it for a weekly one (operator or admin).
+      summary: Delete a window
+      description: 'Removes a window, every occurrence if weekly, and applies the change to the field at once (operator
 
-
-        1. identity  2. command policy  3. schedule: delete  4. scheduler + field adapter: apply now
-
-        5. notification: tell the linked Telegram chats'
+        or admin). The linked Telegram chats are notified.'
       operationId: delete_schedule_schedules__window_id__delete
       security:
       - HTTPBearer: []
@@ -169,13 +172,10 @@ paths:
     put:
       tags:
       - rain
-      summary: Set Rain Mode
-      description: 'Override the rain on every zone, a control of the field simulator (operator or admin).
+      summary: Override the rain
+      description: 'Forces rain or dry weather on the field simulator, or goes back to the real weather (operator or
 
-        It lasts until the mode is set back to auto.
-
-
-        1. identity  2. command policy  3. field adapter: publish the rain mode'
+        admin). Passed on to the field adapter.'
       operationId: set_rain_mode_rain_mode_put
       requestBody:
         content:
@@ -308,7 +308,7 @@ components:
       description: User or service JWT
       scheme: bearer
 servers:
-- url: http://localhost:5600
+- url: http://irrigation_control:5600
   description: Inside the compose network
 - url: http://localhost:5600
   description: From the host

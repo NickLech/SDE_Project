@@ -12,9 +12,19 @@ from components.routes_auth import router as auth_router
 from components.routes_telegram import router as telegram_router
 from components.routes_users import router as users_router
 
+DESCRIPTION = """\
+**Data layer.** Stores the users, their roles and their Telegram links, and issues the tokens that every
+other service checks. Users sign in with **Google**.
+
+**Called by:** the **dashboard** (sign-in, user management, Telegram linking), **irrigation_control** and
+**field_insight** (who is calling), **telegram_assistant** (chat links) and **notification** (who receives
+the alerts).
+
+**Access:** `/auth` routes are public; `/users` routes need a user token (managing users needs an admin);
+`/telegram` routes need a service token."""
+
 app = create_app(title="Identity service",
-                 description="Google login, users and roles, Telegram links. /users routes need a user token "
-                             "(most of them an admin's); /telegram routes a service token.")
+                 description=DESCRIPTION)
 # Only holds the short-lived OAuth state/nonce during the Google redirect.
 app.add_middleware(SessionMiddleware, secret_key=SECRET, same_site="lax", https_only=config.COOKIE_SECURE,
                    max_age=600, session_cookie="oauth_state")
