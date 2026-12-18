@@ -1,5 +1,105 @@
 # Conversational Control of a Service Oriented IoT Field
 
+An irrigated field (simulated) that you control from a web dashboard or by writing to a Telegram bot. The services run in 20 Docker containers.
+
+- [Getting started](#getting-started)
+- [API documentation](#api-documentation)
+- [Report](docs/report/)
+
+## Getting started
+
+### What you need
+
+- Docker with Compose, Docker Engine 25 or later (for example Docker Desktop), and Git.
+- Free ports on your computer: 1883, 5100, 5200, 5300, 5400, 5410, 5420, 5500, 5510, 5520, 5530, 5600, 5700, 5800, 5900 and 8050.
+- An OpenWeather account. The Google client, the Telegram bot and the language model are optional: see the table.
+
+| To use | Fill in `.env` |
+|---|---|
+| The dashboard, signing in without Google (testing only) | `JWT_SECRET`, `ADMIN_EMAIL`, `OPENWEATHER_API_KEY`, and `DEV_LOGIN=1` |
+| Sign in with Google | also `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
+| Telegram notifications | also `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` |
+| Questions and commands to the bot, in words | also `LLM_BASE_URL` |
+
+### 1. Get the code and create `.env`
+
+```
+git clone https://github.com/NickLech/SDE_Project.git
+cd SDE_Project
+cp .env.example .env
+```
+
+`.env` holds your secrets: Git ignores it, never commit it. Every setting is explained in [`.env.example`](.env.example). Fill in at least:
+
+- `JWT_SECRET`: a long random string, which signs the tokens. Create one with `python -c "import secrets; print(secrets.token_urlsafe(32))"` or `openssl rand -hex 32`.
+- `ADMIN_EMAIL`: the email of the first admin. It must be a Google account if you sign in with Google. Nobody else can sign in until this admin adds them.
+- `OPENWEATHER_API_KEY`: from [your OpenWeather keys](https://home.openweathermap.org/api_keys). A new key can take some hours to become active.
+
+`WEATHER_LAT` and `WEATHER_LON` place the field; the values of the example work.
+
+### 2. Create the Google client (to sign in with Google)
+
+1. Open the [Google Auth Platform](https://console.cloud.google.com/auth/clients) and create or choose a project. If asked, set it up first: an app name, your email, and **External** as audience.
+2. In **Audience**, while the app is in testing, add as **test users** the Google accounts that will sign in, yours included.
+3. In **Clients**, create a client of type **Web application** and add this **authorized redirect URI**, exactly as it is:
+   ```
+   http://localhost:5200/auth/callback
+   ```
+4. Copy the client ID into `GOOGLE_CLIENT_ID` and the secret into `GOOGLE_CLIENT_SECRET`. Google shows the secret only once.
+
+To skip this step while testing, set `DEV_LOGIN=1`: the login page then also accepts the email of an allowed user, with no password. Never use it on a computer that others can reach.
+
+### 3. Create the Telegram bot
+
+1. In Telegram, open [@BotFather](https://t.me/BotFather), send `/newbot` and choose a name and a username.
+2. Copy the token into `TELEGRAM_BOT_TOKEN`, and the username, without the `@`, into `TELEGRAM_BOT_USERNAME`.
+
+Use a different bot for each running copy of the project: Telegram gives the messages of a bot to one program at a time.
+
+### 4. Choose the language model (for the bot)
+
+Set `LLM_BASE_URL` to a server that speaks the OpenAI protocol, with a model that can call tools:
+
+- **A server on your computer:** use `host.docker.internal` instead of `localhost`, which inside a container is the container itself. For example, for Ollama with Docker Desktop: `http://host.docker.internal:11434/v1`.
+- **A cloud service:** its address, and its key in `LLM_API_KEY`.
+
+`LLM_MODEL` picks the model; if empty, the first one that the server lists is used.
+
+### 5. Start
+
+```
+docker compose up -d --build
+docker compose ps
+```
+
+The first build takes several minutes: the dashboard's image includes a browser of about 550 MB, which draws the charts for Telegram. When the services are `healthy`:
+
+1. Open http://localhost:8050 and sign in with the account of `ADMIN_EMAIL`.
+2. Add the other people in the user menu, **Users**, each with a role: viewer, operator or admin.
+3. To link Telegram, open the user menu, choose **Link Telegram** and follow the instructions. Then write to the bot, for example "How are the zones?".
+
+After changing `.env`, run `docker compose up -d` again.
+
+### Stop
+
+```
+docker compose down        # stops everything and keeps the data
+docker compose down -v     # also deletes the users, the schedule and the history
+```
+
+### If something does not work
+
+`docker compose logs <service>` shows what a service reports, for example `docker compose logs weather_adapter`.
+
+| What you see | What to check |
+|---|---|
+| `required variable ... is missing a value` | That setting is empty in `.env` |
+| The dashboard shows no data for the zones | `weather_adapter` reports `OpenWeather answered 401`: the key is wrong or not active yet |
+| Google says `redirect_uri_mismatch` | The redirect URI of step 2 is not exactly the one registered |
+| "This account is not allowed to access the system" | The email is not `ADMIN_EMAIL`, and no admin has added it in **Users** |
+| The bot does not answer | `telegram_assistant` and `telegram_adapter`: token missing, or the same bot running elsewhere |
+| The bot answers "Assistant unavailable" | The message says why; usually `LLM_BASE_URL` is empty or the server cannot be reached |
+
 ## API documentation
 
 Every REST service documents its API with OpenAPI. There are two ways to read it:
