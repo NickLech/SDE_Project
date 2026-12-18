@@ -24,6 +24,8 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                status: ok
   /config:
     get:
       summary: Current configuration
@@ -38,6 +40,12 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                configured: true
+                base_url: http://llm-server:8080/v1
+                model: qwen3-14b
+                temperature: 1.0
+                reasoning_effort: low
   /chat:
     post:
       summary: Ask the model
@@ -50,6 +58,54 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Chat'
+            examples:
+              question:
+                summary: A question, with the tools the model may use
+                value:
+                  system: You are PICO, the assistant of an irrigated field.
+                  messages:
+                  - role: user
+                    content: How dry is zone 2?
+                  tools:
+                  - name: get_field_status
+                    description: The current state of the field, or of one zone
+                    parameters:
+                      type: object
+                      properties:
+                        zone:
+                          type: string
+                          enum:
+                          - zone1
+                          - zone2
+                          - zone3
+              tool result:
+                summary: The same conversation, with the result of the tool it called
+                value:
+                  system: You are PICO, the assistant of an irrigated field.
+                  tools:
+                  - name: get_field_status
+                    description: The current state of the field, or of one zone
+                    parameters:
+                      type: object
+                      properties:
+                        zone:
+                          type: string
+                          enum:
+                          - zone1
+                          - zone2
+                          - zone3
+                  messages:
+                  - role: user
+                    content: How dry is zone 2?
+                  - role: assistant
+                    tool_calls:
+                    - id: call_8f2a1c
+                      name: get_field_status
+                      arguments:
+                        zone: zone2
+                  - role: tool
+                    tool_call_id: call_8f2a1c
+                    content: '{"soil": {"median": 38.9}, "rain": "on", "decision": {"soil_threshold": 25.5}}'
         required: true
       responses:
         '200':
@@ -58,6 +114,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Answer'
+              examples:
+                tool_call:
+                  value:
+                    text: null
+                    tool_calls:
+                    - id: call_8f2a1c
+                      name: get_field_status
+                      arguments:
+                        zone: zone2
+                    model: qwen3-14b
+                answer:
+                  value:
+                    text: 'Zone 2 is at 38.9% soil moisture, above its 25.5% threshold, and it is raining: it does not
+                      need water now.'
+                    tool_calls: []
+                    model: qwen3-14b
         '422':
           description: Validation Error
           content:

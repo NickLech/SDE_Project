@@ -21,12 +21,12 @@ import re
 from contextlib import asynccontextmanager
 from typing import Literal, Optional
 
-from fastapi import BackgroundTasks, Depends
+from fastapi import BackgroundTasks, Body, Depends
 from pydantic import BaseModel, Field
 
 from common.auth import require_service
 from common.calls import Calls
-from common.service import create_app, run
+from common.service import create_app, example, run
 
 PORT = 5900
 WATCH_S = 10                # how often the rain is read
@@ -145,8 +145,17 @@ app = create_app(title="Notification",
                  lifespan=lifespan)
 
 
-@app.post("/notify/schedule", summary="Notify a schedule change", status_code=202, dependencies=[Depends(require_service)])
-async def schedule_changed(change: ScheduleChange, background: BackgroundTasks):
+EXAMPLE = {"added": {"summary": "Anna suspended zone 2 until tomorrow 8:00", "value": {
+    "action": "added",
+    "windows": [{"id": 1, "zone": "zone2", "mode": "suspend", "repeat": "once", "start": "2026-12-18T15:43",
+                 "end": "2026-12-19T08:00", "days": None, "note": "frost", "created_by": "anna.rossi@example.com",
+                 "created_at": "2026-12-18T14:43:48Z"}],
+    "by": {"email": "anna.rossi@example.com", "display_name": "Anna Rossi", "role": "operator"}}}}
+
+
+@app.post("/notify/schedule", summary="Notify a schedule change", status_code=202, dependencies=[Depends(require_service)],
+          responses=example({"status": "queued"}, 202))
+async def schedule_changed(background: BackgroundTasks, change: ScheduleChange = Body(openapi_examples=EXAMPLE)):
     """Called by irrigation_control after a window is added or removed. It answers at once; the messages
     are sent in the background."""
     background.add_task(notify_schedule, change)

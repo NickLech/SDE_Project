@@ -29,6 +29,8 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                status: ok
   /auth/login:
     get:
       tags:
@@ -47,11 +49,8 @@ paths:
           title: Next
         description: Dashboard page to return to after signing in
       responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema: {}
+        '302':
+          description: Redirect to Google's sign-in page
         '422':
           description: Validation Error
           content:
@@ -68,11 +67,8 @@ paths:
         dashboard.'
       operationId: callback_auth_callback_get
       responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema: {}
+        '302':
+          description: Redirect to the dashboard, signed in (or to its login page with the error)
   /auth/dev-login:
     post:
       tags:
@@ -92,6 +88,8 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIyIiwicm9sZSI6Im9wZXJhdG9yIiwianRpIjoiZDE0OTI0MmUyMWFkNGRhYThlOWQxYmE3NmMyNzcyNmUiLCJpYXQiOjE3OTc2MDUwMjcsImV4cCI6MTc5NzYwODYyNywiZW1haWwiOiJhbm5hLnJvc3NpQGV4YW1wbGUuY29tIn0.3Hf6OdCIrxwFNzbqtVlT2wNTSdQLqZXvw-mzSpwQOr0
         '422':
           description: Validation Error
           content:
@@ -111,6 +109,8 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                ok: true
       security:
       - HTTPBearer: []
   /users/me:
@@ -126,6 +126,15 @@ paths:
           content:
             application/json:
               schema: {}
+              example: &id001
+                id: 2
+                email: anna.rossi@example.com
+                display_name: Anna Rossi
+                role: operator
+                active: true
+                created_at: '2026-12-18T14:43:47Z'
+                last_login_at: '2026-12-18T14:43:47Z'
+                telegram_linked: true
       security:
       - HTTPBearer: []
   /users:
@@ -164,6 +173,16 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+              - id: 1
+                email: admin@example.com
+                display_name: Marco Bianchi
+                role: admin
+                active: true
+                created_at: '2026-12-18T14:42:09Z'
+                last_login_at: '2026-12-18T14:43:47Z'
+                telegram_linked: true
+              - *id001
         '422':
           description: Validation Error
           content:
@@ -190,6 +209,15 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                id: 2
+                email: anna.rossi@example.com
+                display_name: Anna Rossi
+                role: operator
+                active: true
+                created_at: '2026-12-18T14:43:47Z'
+                last_login_at: null
+                telegram_linked: false
         '422':
           description: Validation Error
           content:
@@ -218,6 +246,7 @@ paths:
           content:
             application/json:
               schema: {}
+              example: *id001
         '422':
           description: Validation Error
           content:
@@ -253,6 +282,7 @@ paths:
           content:
             application/json:
               schema: {}
+              example: *id001
         '422':
           description: Validation Error
           content:
@@ -298,6 +328,9 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                code: ddsyg8OZEJRK
+                expires_at: '2026-12-18T14:53:47Z'
       security:
       - HTTPBearer: []
     delete:
@@ -332,6 +365,7 @@ paths:
           content:
             application/json:
               schema: {}
+              example: *id001
         '422':
           description: Validation Error
           content:
@@ -353,6 +387,17 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+              - id: 1
+                email: admin@example.com
+                display_name: Marco Bianchi
+                role: admin
+                chat_id: 377210958
+              - id: 2
+                email: anna.rossi@example.com
+                display_name: Anna Rossi
+                role: operator
+                chat_id: 418093345
       security:
       - HTTPBearer: []
   /telegram/{chat_id}/token:
@@ -380,6 +425,10 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIyIiwicm9sZSI6Im9wZXJhdG9yIiwianRpIjoiZDE0OTI0MmUyMWFkNGRhYThlOWQxYmE3NmMyNzcyNmUiLCJpYXQiOjE3OTc2MDUwMjcsImV4cCI6MTc5NzYwODYyNywiZW1haWwiOiJhbm5hLnJvc3NpQGV4YW1wbGUuY29tIn0.3Hf6OdCIrxwFNzbqtVlT2wNTSdQLqZXvw-mzSpwQOr0
+                expires_at: '2026-12-18T14:48:47Z'
+                user: *id001
         '422':
           description: Validation Error
           content:
@@ -408,6 +457,15 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                id: 2
+                email: anna.rossi@example.com
+                display_name: Anna Rossi
+                role: operator
+                active: true
+                created_at: '2026-12-18T14:43:47Z'
+                last_login_at: '2026-12-18T14:43:47Z'
+                telegram_linked: false
         '422':
           description: Validation Error
           content:
@@ -421,6 +479,8 @@ components:
         email:
           type: string
           title: Email
+          examples:
+          - anna.rossi@example.com
       type: object
       required:
       - email
@@ -441,10 +501,14 @@ components:
           maxLength: 64
           title: Code
           description: The code the user sent with /start
+          examples:
+          - ddsyg8OZEJRK
         chat_id:
           type: integer
           title: Chat Id
           description: The Telegram chat it came from
+          examples:
+          - 418093345
       type: object
       required:
       - code
@@ -455,6 +519,8 @@ components:
         email:
           type: string
           title: Email
+          examples:
+          - anna.rossi@example.com
         role:
           type: string
           enum:
@@ -463,11 +529,15 @@ components:
           - viewer
           title: Role
           default: viewer
+          examples:
+          - operator
         display_name:
           anyOf:
           - type: string
           - type: 'null'
           title: Display Name
+          examples:
+          - Anna Rossi
       type: object
       required:
       - email
@@ -483,16 +553,22 @@ components:
             - viewer
           - type: 'null'
           title: Role
+          examples:
+          - operator
         active:
           anyOf:
           - type: boolean
           - type: 'null'
           title: Active
+          examples:
+          - true
         display_name:
           anyOf:
           - type: string
           - type: 'null'
           title: Display Name
+          examples:
+          - Anna Rossi
       type: object
       title: UserPatch
     ValidationError:

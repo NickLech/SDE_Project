@@ -4,12 +4,14 @@ from datetime import datetime, timezone
 from authlib.integrations.starlette_client import OAuth
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from common.service import example
 from common.tokens import COOKIE_NAME, create_token
 from components import config
 from components.db import DB, iso, log_event, now_iso
 from components.deps import current_user
+from components.examples import TOKEN
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 log = logging.getLogger("identity.auth")
@@ -45,7 +47,8 @@ def _login_response(db, user, nxt):
     return response
 
 
-@router.get("/login", summary="Sign in with Google")
+@router.get("/login", summary="Sign in with Google", status_code=302, response_class=RedirectResponse,
+            response_description="Redirect to Google's sign-in page")
 async def login(request: Request, next: str = Query("/", description="Dashboard page to return to after signing in")):
     """Redirects the browser to Google's sign-in page."""
     if not config.GOOGLE_CLIENT_ID:
@@ -60,7 +63,8 @@ def _denied(db, reason, error, user_id=None, email=None):
     return RedirectResponse(f"{config.DASHBOARD_URL}/login?error={error}", status_code=302)
 
 
-@router.get("/callback", summary="Google sign-in callback")
+@router.get("/callback", summary="Google sign-in callback", status_code=302, response_class=RedirectResponse,
+            response_description="Redirect to the dashboard, signed in (or to its login page with the error)")
 async def callback(request: Request, db=DB):
     """Where Google sends the user back. An allowed, active user gets a session and returns to the
     dashboard."""
@@ -88,10 +92,10 @@ async def callback(request: Request, db=DB):
 
 
 class DevLogin(BaseModel):
-    email: str
+    email: str = Field(examples=["anna.rossi@example.com"])
 
 
-@router.post("/dev-login", summary="Sign in without Google (testing)")
+@router.post("/dev-login", summary="Sign in without Google (testing)", responses=example({"token": TOKEN}))
 def dev_login(body: DevLogin, db=DB):
     """Only with `DEV_LOGIN=1`: returns a token for an allowed, active email."""
     if not config.DEV_LOGIN:
@@ -102,7 +106,7 @@ def dev_login(body: DevLogin, db=DB):
     return {"token": _issue_token(db, user, "dev-login")}
 
 
-@router.post("/logout", summary="Sign out")
+@router.post("/logout", summary="Sign out", responses=example({"ok": True}))
 def logout(ctx=Depends(current_user), db=DB):
     """Revokes the caller's token and clears the session cookie."""
     expires = iso(datetime.fromtimestamp(ctx["exp"], timezone.utc))

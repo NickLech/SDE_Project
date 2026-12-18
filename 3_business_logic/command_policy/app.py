@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 
 from common import localtime
 from common.auth import require_service
-from common.service import create_app, run
+from common.service import create_app, example, run
 from common.tokens import RANK
 
 PORT = 5420
@@ -58,7 +58,7 @@ class Decision(BaseModel):
 EXAMPLES = {
     "add": {"summary": "An operator pauses zone 2 until tomorrow at 8:00",
             "value": {"action": "schedule.add", "role": "operator",
-                      "request": {"zones": ["zone2", "zone2"], "mode": "suspend", "repeat": "once", "end": "2026-12-06T08:00"}}},
+                      "request": {"zones": ["zone2", "zone2"], "mode": "suspend", "repeat": "once", "end": "2026-12-19T08:00"}}},
     "denied": {"summary": "A viewer tries to delete a window",
                "value": {"action": "schedule.delete", "role": "viewer"}},
 }
@@ -123,7 +123,14 @@ app = create_app(title="Command policy",
                  description=DESCRIPTION)
 
 
-@app.post("/check", summary="Check a command", dependencies=[Depends(require_service)])
+DECISIONS = example(   # the answers to the two EXAMPLES
+    add={"allowed": True, "request": {"zones": ["zone2"], "mode": "suspend", "repeat": "once",
+                                      "end": "2026-12-19T08:00", "start": "2026-12-18T15:43"},
+         "status": None, "reason": None},
+    denied={"allowed": False, "request": None, "status": 403, "reason": "requires role operator (you are viewer)"})
+
+
+@app.post("/check", summary="Check a command", dependencies=[Depends(require_service)], responses=DECISIONS)
 def check(command: Command = Body(openapi_examples=EXAMPLES)) -> Decision:
     """Returns `allowed: true` with the request cleaned up, or `allowed: false` with the reason and the
     HTTP status to give the user."""

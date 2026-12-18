@@ -32,7 +32,7 @@ from fastapi import Depends, HTTPException, Query
 from common import localtime
 from common.auth import get_principal, user_token
 from common.calls import Calls
-from common.service import create_app, run
+from common.service import create_app, example, run
 
 PORT = 5800
 SAMPLE_S = 10                        # one sample per zone every SAMPLE_S seconds
@@ -139,14 +139,55 @@ app = create_app(title="Field insight",
                  lifespan=lifespan)
 
 
-@app.get("/field", summary="The field now", dependencies=[Depends(signed_in_or_service)])
+# The examples in /docs, real answers
+FIELD_EXAMPLE = {
+    "field_weather": {"raining": False, "description": "broken clouds", "temperature": 4.2, "humidity": 81,
+                      "wind_speed": 1.5, "location": "Trento", "lat": 46.07, "lon": 11.12,
+                      "updated_at": "2026-12-18T14:37:11Z"},
+    "zones": {"zone2": {
+        "soil": {"median": 38.9},
+        "sensors": {"soil-zone2-1": {"state": "online", "value": 44.35, "suspect": False},
+                    "soil-zone2-2": {"state": "online", "value": 36.36, "suspect": False},
+                    "soil-zone2-3": {"state": "online", "value": 38.92, "suspect": False}},
+        "air": {"temperature": 4.36, "humidity": 80.02},
+        "vpd": {"kpa": 0.167, "band": "low"},
+        "sprinkler": {"state": "off"},
+        "rain": "on",
+        "schedule": {"mode": "suspend", "until": "2026-12-19T08:00"},
+        "decision": {"action": None, "reason": "suspend by schedule: no irrigation", "soil_threshold": 25.5}}},
+    "rain_mode": "rain",
+}
+HISTORY_EXAMPLE = {
+    "zone": "zone2", "from": "2026-12-18T14:42:00", "to": "2026-12-18T15:44:00", "sample_s": 10, "samples": [
+        {"at": "2026-12-18T15:43:40", "soil": 39.9, "threshold": 25.5, "temperature": 4.36, "humidity": 80.02,
+         "vpd": 0.167, "sprinkler": False, "rain": False, "mode": "auto", "reason": "soil 40% >= threshold 25%",
+         "sensors": {"soil-zone2-1": 45.47, "soil-zone2-2": 37.42, "soil-zone2-3": 39.94}},
+        {"at": "2026-12-18T15:43:50", "soil": 38.9, "threshold": 25.5, "temperature": 4.36, "humidity": 80.02,
+         "vpd": 0.167, "sprinkler": False, "rain": True, "mode": "suspend",
+         "reason": "suspend by schedule: no irrigation",
+         "sensors": {"soil-zone2-1": 44.35, "soil-zone2-2": 36.36, "soil-zone2-3": 38.92}}]}
+WEATHER_EXAMPLE = {"raining": False, "description": "broken clouds", "temperature": 4.2, "humidity": 81,
+                   "wind_speed": 1.5, "location": "Trento", "lat": 46.07, "lon": 11.12,
+                   "updated_at": "2026-12-18T15:37:11"}
+FORECAST_EXAMPLE = {"location": "Trento", "lat": 46.07, "lon": 11.12, "steps": [
+    {"time": "2026-12-18T16:00", "raining": False, "description": "broken clouds", "temperature": 3.0,
+     "humidity": 81, "wind_speed": 1.5, "rain_probability": 5},
+    {"time": "2026-12-18T19:00", "raining": False, "description": "broken clouds", "temperature": 3.1,
+     "humidity": 80, "wind_speed": 1.8, "rain_probability": 20},
+    {"time": "2026-12-18T22:00", "raining": True, "description": "light rain", "temperature": 3.2,
+     "humidity": 87, "wind_speed": 2.1, "rain_probability": 71}]}
+
+
+@app.get("/field", summary="The field now", dependencies=[Depends(signed_in_or_service)],
+         responses=example(FIELD_EXAMPLE))
 async def field():
     """Each zone's current state, the field's weather and the rain mode. The dashboard reads it every
     second."""
     return await services.call("GET", f"{FIELD_ADAPTER_URL}/zones")
 
 
-@app.get("/history", summary="History of a zone", dependencies=[Depends(signed_in)])
+@app.get("/history", summary="History of a zone", dependencies=[Depends(signed_in)],
+         responses=example(HISTORY_EXAMPLE))
 async def history(zone: Zone,
                   start: Optional[str] = Query(None, alias="from",
                                                description="YYYY-MM-DDTHH:MM, default 6 hours before `to`"),
@@ -166,7 +207,8 @@ City = Query(None, min_length=1, max_length=100,
              description="A city, optionally with the country: Paris or Paris,FR. Default: the field's place")
 
 
-@app.get("/weather", summary="Current weather", dependencies=[Depends(signed_in)])
+@app.get("/weather", summary="Current weather", dependencies=[Depends(signed_in)],
+         responses=example(WEATHER_EXAMPLE))
 async def weather(city: Optional[str] = City):
     """Current weather of a city, or of the field's place, from the weather adapter. 404 if the city is
     unknown."""
@@ -174,7 +216,8 @@ async def weather(city: Optional[str] = City):
     return reading | {"updated_at": to_rome(reading["updated_at"])}
 
 
-@app.get("/forecast", summary="Weather forecast", dependencies=[Depends(signed_in)])
+@app.get("/forecast", summary="Weather forecast", dependencies=[Depends(signed_in)],
+         responses=example(FORECAST_EXAMPLE))
 async def forecast(city: Optional[str] = City,
                    hours: int = Query(24, ge=3, le=120, description="How far ahead, in hours (steps of 3 h)")):
     """3-hourly forecast of a city, or of the field's place, from the weather adapter. 404 if the city is

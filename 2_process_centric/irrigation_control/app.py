@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 
 from common.auth import user_token
 from common.calls import Calls
-from common.service import create_app, run
+from common.service import create_app, example, run
 
 PORT = 5600
 HTTP_TIMEOUT_S = 5
@@ -140,14 +140,50 @@ class ScheduleIn(BaseModel):
 
 EXAMPLES = {
     "pause": {"summary": "Pause zone 2 from now until tomorrow at 8:00",
-              "value": {"zones": ["zone2"], "mode": "suspend", "end": "2026-12-04T08:00"}},
+              "value": {"zones": ["zone2"], "mode": "suspend", "end": "2026-12-19T08:00", "note": "frost"}},
     "weekly": {"summary": "Water zone 1 every Monday and Thursday 6:30-6:45",
                "value": {"zones": ["zone1"], "mode": "irrigate", "repeat": "weekly", "days": ["mon", "thu"],
                          "start": "06:30", "end": "06:45"}},
 }
+# The answers: real ones, made by Anna (operator) at 15:43 on Friday 18 December
+BY = {"created_by": "anna.rossi@example.com", "created_at": "2026-12-18T14:43:48Z"}
+PAUSE = {"id": 1, "zone": "zone2", "mode": "suspend", "repeat": "once", "start": "2026-12-18T15:43",
+         "end": "2026-12-19T08:00", "days": None, "note": "frost", **BY}
+WEEKLY = {"id": 2, "zone": "zone1", "mode": "irrigate", "repeat": "weekly", "start": "06:30", "end": "06:45",
+          "days": ["mon", "thu"], "note": None, **BY}
+ZONE1_NOW = {"mode": "auto", "until": "2026-12-21T06:30", "next_mode": "irrigate", "window_ids": []}
+ZONE2_NOW = {"mode": "suspend", "until": "2026-12-19T08:00", "next_mode": "auto", "window_ids": [1]}
+ADDED = example(pause={"windows": [PAUSE], "modes": {"zone2": ZONE2_NOW}, "applied": ["zone2"]},
+                weekly={"windows": [WEEKLY], "modes": {"zone1": ZONE1_NOW}, "applied": ["zone1"]},
+                status=201)
+SCHEDULES = {
+    "from": "2026-12-18T00:00", "to": "2026-12-25T00:00",
+    "now": {"zone1": ZONE1_NOW, "zone2": ZONE2_NOW,
+            "zone3": {"mode": "auto", "until": None, "next_mode": None, "window_ids": []}},
+    "timeline": {
+        "zone1": [{"start": "2026-12-18T00:00", "end": "2026-12-21T06:30", "mode": "auto", "window_ids": []},
+                  {"start": "2026-12-21T06:30", "end": "2026-12-21T06:45", "mode": "irrigate", "window_ids": [2]},
+                  {"start": "2026-12-21T06:45", "end": "2026-12-24T06:30", "mode": "auto", "window_ids": []},
+                  {"start": "2026-12-24T06:30", "end": "2026-12-24T06:45", "mode": "irrigate", "window_ids": [2]},
+                  {"start": "2026-12-24T06:45", "end": "2026-12-25T00:00", "mode": "auto", "window_ids": []}],
+        "zone2": [{"start": "2026-12-18T00:00", "end": "2026-12-18T15:43", "mode": "auto", "window_ids": []},
+                  {"start": "2026-12-18T15:43", "end": "2026-12-19T08:00", "mode": "suspend", "window_ids": [1]},
+                  {"start": "2026-12-19T08:00", "end": "2026-12-25T00:00", "mode": "auto", "window_ids": []}],
+        "zone3": [{"start": "2026-12-18T00:00", "end": "2026-12-25T00:00", "mode": "auto", "window_ids": []}]},
+    "windows": [   # every occurrence, with the id of its window
+        {"window_id": 1, "zone": "zone2", "mode": "suspend", "repeat": "once", "start": "2026-12-18T15:43",
+         "end": "2026-12-19T08:00", "days": None, "note": "frost", **BY},
+        {"window_id": 2, "zone": "zone1", "mode": "irrigate", "repeat": "weekly", "start": "2026-12-21T06:30",
+         "end": "2026-12-21T06:45", "days": ["mon", "thu"], "note": None, **BY},
+        {"window_id": 2, "zone": "zone1", "mode": "irrigate", "repeat": "weekly", "start": "2026-12-24T06:30",
+         "end": "2026-12-24T06:45", "days": ["mon", "thu"], "note": None, **BY}],
+}
+DELETED = {"deleted": {"id": 3, "zone": "zone3", "mode": "suspend", "repeat": "once", "start": "2026-12-19T18:00",
+                       "end": "2026-12-20T08:00", "days": None, "note": None, **BY},
+           "mode": {"mode": "auto", "until": None, "next_mode": None, "window_ids": []}, "applied": ["zone3"]}
 
 
-@app.post("/schedules", summary="Schedule a window", status_code=201, tags=["schedules"])
+@app.post("/schedules", summary="Schedule a window", status_code=201, tags=["schedules"], responses=ADDED)
 async def create_schedule(body: ScheduleIn = Body(openapi_examples=EXAMPLES), token=Depends(user_token)):
     """Adds a suspend or irrigate window on one or more zones and applies it to the field at once (operator
     or admin). The linked Telegram chats are notified."""
@@ -162,7 +198,7 @@ async def create_schedule(body: ScheduleIn = Body(openapi_examples=EXAMPLES), to
     return {"windows": windows, "modes": {z: modes[z] for z in zones}, "applied": applied}
 
 
-@app.get("/schedules", summary="Schedule of a period", tags=["schedules"])
+@app.get("/schedules", summary="Schedule of a period", tags=["schedules"], responses=example(SCHEDULES))
 async def list_schedules(start: Optional[str] = Query(None, alias="from", description="YYYY-MM-DD[THH:MM], default today"),
                          end: Optional[str] = Query(None, alias="to", description="Excluded, default 7 days after from"),
                          zone: Optional[str] = Query(None, description="Only this zone"),
@@ -181,7 +217,7 @@ async def list_schedules(start: Optional[str] = Query(None, alias="from", descri
             "timeline": timeline["zones"], "windows": occurrences["occurrences"]}
 
 
-@app.delete("/schedules/{window_id}", summary="Delete a window", tags=["schedules"])
+@app.delete("/schedules/{window_id}", summary="Delete a window", tags=["schedules"], responses=example(DELETED))
 async def delete_schedule(window_id: int, token=Depends(user_token)):
     """Removes a window, every occurrence if weekly, and applies the change to the field at once (operator
     or admin). The linked Telegram chats are notified."""
@@ -196,10 +232,11 @@ async def delete_schedule(window_id: int, token=Depends(user_token)):
 # ---- rain
 class RainModeIn(BaseModel):
     mode: Literal["auto", "dry", "rain"] = Field(
-        description="auto: it rains when it really rains at the field; dry: no rain; rain: rain on every zone")
+        description="auto: it rains when it really rains at the field; dry: no rain; rain: rain on every zone",
+        examples=["rain"])
 
 
-@app.put("/rain-mode", summary="Override the rain", tags=["rain"])
+@app.put("/rain-mode", summary="Override the rain", tags=["rain"], responses=example({"rain_mode": "rain"}))
 async def set_rain_mode(body: RainModeIn, token=Depends(user_token)):
     """Forces rain or dry weather on the field simulator, or goes back to the real weather (operator or
     admin). Passed on to the field adapter."""

@@ -29,6 +29,8 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                status: ok
   /samples:
     post:
       summary: Store samples
@@ -47,6 +49,55 @@ paths:
               items:
                 $ref: '#/components/schemas/Sample'
               title: Samples
+            examples:
+              every zone:
+                summary: One sample per zone, at the same time
+                value:
+                - zone: zone1
+                  at: '2026-12-18T14:43:50Z'
+                  soil: 36.2
+                  threshold: 24.9
+                  temperature: 4.21
+                  humidity: 84.3
+                  vpd: 0.13
+                  sprinkler: false
+                  rain: true
+                  mode: auto
+                  reason: 'raining: not irrigating'
+                  sensors:
+                    soil-zone1-1: 41.02
+                    soil-zone1-2: 35.77
+                    soil-zone1-3: 36.25
+                - zone: zone2
+                  at: '2026-12-18T14:43:50Z'
+                  soil: 38.9
+                  threshold: 25.5
+                  temperature: 4.36
+                  humidity: 80.02
+                  vpd: 0.167
+                  sprinkler: false
+                  rain: true
+                  mode: suspend
+                  reason: 'suspend by schedule: no irrigation'
+                  sensors:
+                    soil-zone2-1: 44.35
+                    soil-zone2-2: 36.36
+                    soil-zone2-3: 38.92
+                - zone: zone3
+                  at: '2026-12-18T14:43:50Z'
+                  soil: 38.4
+                  threshold: 25.7
+                  temperature: 4.25
+                  humidity: 78.03
+                  vpd: 0.182
+                  sprinkler: false
+                  rain: true
+                  mode: auto
+                  reason: 'raining: not irrigating'
+                  sensors:
+                    soil-zone3-1: 38.42
+                    soil-zone3-2: 35.14
+                    soil-zone3-3: 40.81
       responses:
         '204':
           description: Successful Response
@@ -95,6 +146,37 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+              - zone: zone2
+                at: '2026-12-18T14:43:40Z'
+                soil: 39.9
+                threshold: 25.5
+                temperature: 4.36
+                humidity: 80.02
+                vpd: 0.167
+                sprinkler: false
+                rain: false
+                mode: auto
+                reason: soil 40% >= threshold 25%
+                sensors:
+                  soil-zone2-1: 45.47
+                  soil-zone2-2: 37.42
+                  soil-zone2-3: 39.94
+              - zone: zone2
+                at: '2026-12-18T14:43:50Z'
+                soil: 38.9
+                threshold: 25.5
+                temperature: 4.36
+                humidity: 80.02
+                vpd: 0.167
+                sprinkler: false
+                rain: true
+                mode: suspend
+                reason: 'suspend by schedule: no irrigation'
+                sensors:
+                  soil-zone2-1: 44.35
+                  soil-zone2-2: 36.36
+                  soil-zone2-3: 38.92
         '422':
           description: Validation Error
           content:

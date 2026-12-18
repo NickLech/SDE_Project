@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from common import db, localtime
 from common.auth import require_service
-from common.service import create_app, run
+from common.service import create_app, example, run
 
 PORT = 5300
 DB_PATH = "/data/schedule.db"
@@ -70,15 +70,22 @@ class NewWindow(BaseModel):
 EXAMPLES = {
     "pause": {
         "summary": "Suspend zone 2 until tomorrow at 8:00",
-        "value": {"zone": "zone2", "mode": "suspend", "repeat": "once",
-                  "start": "2026-12-03T18:00", "end": "2026-12-04T08:00", "created_by": "operator@example.com"},
+        "value": {"zone": "zone2", "mode": "suspend", "repeat": "once", "start": "2026-12-18T15:43",
+                  "end": "2026-12-19T08:00", "note": "frost", "created_by": "anna.rossi@example.com"},
     },
     "weekly": {
         "summary": "Irrigate zone 1 every Monday and Thursday 6:30-6:45",
         "value": {"zone": "zone1", "mode": "irrigate", "repeat": "weekly", "days": ["mon", "thu"],
-                  "start": "06:30", "end": "06:45", "created_by": "operator@example.com"},
+                  "start": "06:30", "end": "06:45", "created_by": "anna.rossi@example.com"},
     },
 }
+# The answers: the windows as stored
+ONCE = {"id": 1, "zone": "zone2", "mode": "suspend", "repeat": "once", "start": "2026-12-18T15:43",
+        "end": "2026-12-19T08:00", "days": None, "note": "frost", "created_by": "anna.rossi@example.com",
+        "created_at": "2026-12-18T14:43:48Z"}
+WEEKLY = {"id": 2, "zone": "zone1", "mode": "irrigate", "repeat": "weekly", "start": "06:30", "end": "06:45",
+          "days": ["mon", "thu"], "note": None, "created_by": "anna.rossi@example.com",
+          "created_at": "2026-12-18T14:43:48Z"}
 
 
 def window_out(row):
@@ -109,7 +116,8 @@ app = create_app(title="Schedule service",
 service = [Depends(require_service)]
 
 
-@app.get("/windows", summary="List windows", tags=["windows"], dependencies=service)
+@app.get("/windows", summary="List windows", tags=["windows"], dependencies=service,
+         responses=example([ONCE, WEEKLY]))
 def list_windows(zone: Optional[str] = None,
                  start: Optional[str] = Query(None, alias="from", description="once windows ending after this"),
                  end: Optional[str] = Query(None, alias="to", description="once windows starting before this"),
@@ -129,13 +137,15 @@ def list_windows(zone: Optional[str] = None,
     return [window_out(r) for r in conn.execute(sql + " ORDER BY id", args)]
 
 
-@app.get("/windows/{window_id}", summary="Get a window", tags=["windows"], dependencies=service)
+@app.get("/windows/{window_id}", summary="Get a window", tags=["windows"], dependencies=service,
+         responses=example(ONCE))
 def get_window(window_id: int, conn=DB):
     """One window, e.g. to describe it before deleting it."""
     return window_out(_get(conn, window_id))
 
 
-@app.post("/windows", summary="Add a window", status_code=201, tags=["windows"], dependencies=service)
+@app.post("/windows", summary="Add a window", status_code=201, tags=["windows"], dependencies=service,
+          responses=example(ONCE, 201))
 def create_window(body: NewWindow = Body(openapi_examples=EXAMPLES), conn=DB):
     """Stores a window for one zone, with the email of the user who asked."""
     cur = conn.execute(

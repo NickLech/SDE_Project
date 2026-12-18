@@ -27,6 +27,8 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                status: ok
   /windows:
     get:
       tags:
@@ -73,6 +75,30 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+              - &id001
+                id: 1
+                zone: zone2
+                mode: suspend
+                repeat: once
+                start: 2026-12-18T15:43
+                end: 2026-12-19T08:00
+                days: null
+                note: frost
+                created_by: anna.rossi@example.com
+                created_at: '2026-12-18T14:43:48Z'
+              - id: 2
+                zone: zone1
+                mode: irrigate
+                repeat: weekly
+                start: 06:30
+                end: 06:45
+                days:
+                - mon
+                - thu
+                note: null
+                created_by: anna.rossi@example.com
+                created_at: '2026-12-18T14:43:48Z'
         '422':
           description: Validation Error
           content:
@@ -100,9 +126,10 @@ paths:
                   zone: zone2
                   mode: suspend
                   repeat: once
-                  start: 2026-12-03T18:00
-                  end: 2026-12-04T08:00
-                  created_by: operator@example.com
+                  start: 2026-12-18T15:43
+                  end: 2026-12-19T08:00
+                  note: frost
+                  created_by: anna.rossi@example.com
               weekly:
                 summary: Irrigate zone 1 every Monday and Thursday 6:30-6:45
                 value:
@@ -114,13 +141,14 @@ paths:
                   - thu
                   start: 06:30
                   end: 06:45
-                  created_by: operator@example.com
+                  created_by: anna.rossi@example.com
       responses:
         '201':
           description: Successful Response
           content:
             application/json:
               schema: {}
+              example: *id001
         '422':
           description: Validation Error
           content:
@@ -149,6 +177,7 @@ paths:
           content:
             application/json:
               schema: {}
+              example: *id001
         '422':
           description: Validation Error
           content:

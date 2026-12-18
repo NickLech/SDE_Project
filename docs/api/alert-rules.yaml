@@ -21,6 +21,8 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                status: ok
   /rules/schedule:
     post:
       summary: Messages for a schedule change
@@ -38,15 +40,15 @@ paths:
                   action: added
                   place: Trento
                   by:
-                    email: anna@example.com
-                    display_name: Anna
+                    email: anna.rossi@example.com
+                    display_name: Anna Rossi
                     role: operator
                   windows:
                   - zone: zone2
                     mode: suspend
                     repeat: once
-                    start: 2026-12-05T14:00
-                    end: 2026-12-06T08:00
+                    start: 2026-12-18T15:43
+                    end: 2026-12-19T08:00
                     note: frost
         required: true
       responses:
@@ -56,6 +58,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Messages'
+              example:
+                messages:
+                - 'Schedule changed
+
+
+                  Anna Rossi (operator) suspended irrigation.
+
+
+                  Zones: Trento #2
+
+                  Start: Fri 18 Dec, 15:43
+
+                  End: Sat 19 Dec, 08:00
+
+                  Note: frost'
         '422':
           description: Validation Error
           content:
@@ -99,6 +116,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Messages'
+              example:
+                messages:
+                - 'Rain started
+
+
+                  It started raining on the field.
+
+
+                  Zones: Trento #1, Trento #2, Trento #3
+
+                  Cause: OpenWeather, light rain'
         '422':
           description: Validation Error
           content:

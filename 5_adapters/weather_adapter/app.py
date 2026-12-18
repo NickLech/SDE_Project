@@ -31,7 +31,7 @@ from fastapi import Depends, HTTPException, Query
 
 from common import localtime
 from common.auth import require_service
-from common.service import create_app, run
+from common.service import create_app, example, run
 
 MQTT_HOST = os.environ.get("MQTT_HOST", "localhost")
 PORT = 5510
@@ -143,7 +143,20 @@ City = Query(None, min_length=1, max_length=100,
              description="A city, optionally with the country: Paris or Paris,FR. Default: the field's place")
 
 
-@app.get("/weather", summary="Current weather", dependencies=[Depends(require_service)])
+WEATHER_EXAMPLE = {"raining": False, "description": "broken clouds", "temperature": 4.2, "humidity": 81,
+                   "wind_speed": 1.5, "location": "Trento", "lat": 46.07, "lon": 11.12,
+                   "updated_at": "2026-12-18T14:37:11Z"}
+FORECAST_EXAMPLE = {"location": "Trento", "lat": 46.07, "lon": 11.12, "steps": [
+    {"time": "2026-12-18T16:00", "raining": False, "description": "broken clouds", "temperature": 3.0,
+     "humidity": 81, "wind_speed": 1.5, "rain_probability": 5},
+    {"time": "2026-12-18T19:00", "raining": False, "description": "broken clouds", "temperature": 3.1,
+     "humidity": 80, "wind_speed": 1.8, "rain_probability": 20},
+    {"time": "2026-12-18T22:00", "raining": True, "description": "light rain", "temperature": 3.2,
+     "humidity": 87, "wind_speed": 2.1, "rain_probability": 71}]}
+
+
+@app.get("/weather", summary="Current weather", dependencies=[Depends(require_service)],
+         responses=example(WEATHER_EXAMPLE))
 def get_weather(city: Optional[str] = City):
     """Current conditions of a city, or of the field's place: `raining`, `description`, `temperature` (°C),
     `humidity` (%), `wind_speed` (m/s), `location`, `lat`, `lon`, `updated_at`. 404 if the city is
@@ -155,7 +168,8 @@ def get_weather(city: Optional[str] = City):
     return field_weather
 
 
-@app.get("/forecast", summary="Weather forecast", dependencies=[Depends(require_service)])
+@app.get("/forecast", summary="Weather forecast", dependencies=[Depends(require_service)],
+         responses=example(FORECAST_EXAMPLE))
 def get_forecast(city: Optional[str] = City,
                  hours: int = Query(24, ge=3, le=120, description="How far ahead, in hours (steps of 3 h)")):
     """3-hourly forecast of a city, or of the field's place, up to `hours` ahead. Each step has `time`

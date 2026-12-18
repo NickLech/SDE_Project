@@ -16,7 +16,7 @@ from fastapi import Body, Depends
 from pydantic import BaseModel, Field, model_validator
 
 from common.auth import require_service
-from common.service import create_app, run
+from common.service import create_app, example, run
 
 PORT = 5410
 ADDED = {"suspend": "suspended irrigation", "irrigate": "scheduled irrigation"}
@@ -104,15 +104,18 @@ app = create_app(title="Alert rules",
 service = [Depends(require_service)]
 
 SCHEDULE_EXAMPLE = {"added": {"summary": "Zone 2 paused until tomorrow 8:00", "value": {
-    "action": "added", "place": "Trento", "by": {"email": "anna@example.com", "display_name": "Anna", "role": "operator"},
-    "windows": [{"zone": "zone2", "mode": "suspend", "repeat": "once", "start": "2026-12-05T14:00",
-                 "end": "2026-12-06T08:00", "note": "frost"}]}}}
+    "action": "added", "place": "Trento",
+    "by": {"email": "anna.rossi@example.com", "display_name": "Anna Rossi", "role": "operator"},
+    "windows": [{"zone": "zone2", "mode": "suspend", "repeat": "once", "start": "2026-12-18T15:43",
+                 "end": "2026-12-19T08:00", "note": "frost"}]}}}
 RAIN_EXAMPLE = {"started": {"summary": "Rain on every zone", "value": {
     "before": {"zone1": False, "zone2": False, "zone3": False}, "after": {"zone1": True, "zone2": True, "zone3": True},
     "mode": "auto", "description": "light rain", "place": "Trento"}}}
 
 
-@app.post("/rules/schedule", summary="Messages for a schedule change", dependencies=service)
+@app.post("/rules/schedule", summary="Messages for a schedule change", dependencies=service, responses=example(
+    {"messages": ["Schedule changed\n\nAnna Rossi (operator) suspended irrigation.\n\nZones: Trento #2\n"
+                  "Start: Fri 18 Dec, 15:43\nEnd: Sat 19 Dec, 08:00\nNote: frost"]}))
 def schedule_rule(change: ScheduleChange = Body(openapi_examples=SCHEDULE_EXAMPLE)) -> Messages:
     """One message for every window added or removed (windows added together on several zones share one)."""
     groups = {}
@@ -130,7 +133,9 @@ def schedule_rule(change: ScheduleChange = Body(openapi_examples=SCHEDULE_EXAMPL
     return {"messages": messages}
 
 
-@app.post("/rules/rain", summary="Messages for a rain change", dependencies=service)
+@app.post("/rules/rain", summary="Messages for a rain change", dependencies=service, responses=example(
+    {"messages": ["Rain started\n\nIt started raining on the field.\n\n"
+                  "Zones: Trento #1, Trento #2, Trento #3\nCause: OpenWeather, light rain"]}))
 def rain_rule(change: RainChange = Body(openapi_examples=RAIN_EXAMPLE)) -> Messages:
     """One message when rain starts and one when it stops on some zones, with the cause: the real weather
     or the forced rain mode."""

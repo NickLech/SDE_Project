@@ -11,12 +11,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Literal, Optional
 
-from fastapi import Depends, Query
+from fastapi import Body, Depends, Query
 from pydantic import AfterValidator, BaseModel, Field
 
 from common import db
 from common.auth import require_service
-from common.service import create_app, run
+from common.service import create_app, example, run
 
 PORT = 5700
 DB_PATH = "/data/history.db"
@@ -71,8 +71,32 @@ app = create_app(title="History service",
 service = [Depends(require_service)]
 
 
+# The examples in /docs, real samples. What field_insight sends every 10 s: one per zone, at the same time
+EVERY_ZONE = [
+    {"zone": "zone1", "at": "2026-12-18T14:43:50Z", "soil": 36.2, "threshold": 24.9, "temperature": 4.21,
+     "humidity": 84.3, "vpd": 0.13, "sprinkler": False, "rain": True, "mode": "auto",
+     "reason": "raining: not irrigating",
+     "sensors": {"soil-zone1-1": 41.02, "soil-zone1-2": 35.77, "soil-zone1-3": 36.25}},
+    {"zone": "zone2", "at": "2026-12-18T14:43:50Z", "soil": 38.9, "threshold": 25.5, "temperature": 4.36,
+     "humidity": 80.02, "vpd": 0.167, "sprinkler": False, "rain": True, "mode": "suspend",
+     "reason": "suspend by schedule: no irrigation",
+     "sensors": {"soil-zone2-1": 44.35, "soil-zone2-2": 36.36, "soil-zone2-3": 38.92}},
+    {"zone": "zone3", "at": "2026-12-18T14:43:50Z", "soil": 38.4, "threshold": 25.7, "temperature": 4.25,
+     "humidity": 78.03, "vpd": 0.182, "sprinkler": False, "rain": True, "mode": "auto",
+     "reason": "raining: not irrigating",
+     "sensors": {"soil-zone3-1": 38.42, "soil-zone3-2": 35.14, "soil-zone3-3": 40.81}}]
+# And what it reads back: one zone over time
+ZONE2 = [
+    {"zone": "zone2", "at": "2026-12-18T14:43:40Z", "soil": 39.9, "threshold": 25.5, "temperature": 4.36,
+     "humidity": 80.02, "vpd": 0.167, "sprinkler": False, "rain": False, "mode": "auto",
+     "reason": "soil 40% >= threshold 25%",
+     "sensors": {"soil-zone2-1": 45.47, "soil-zone2-2": 37.42, "soil-zone2-3": 39.94}},
+    EVERY_ZONE[1]]
+
+
 @app.post("/samples", summary="Store samples", status_code=204, dependencies=service)
-def add_samples(samples: list[Sample], conn=DB):
+def add_samples(samples: list[Sample] = Body(openapi_examples={"every zone": {
+                    "summary": "One sample per zone, at the same time", "value": EVERY_ZONE}}), conn=DB):
     """Saves one sample per zone, all with the same time. Samples older than the retention period are
     removed."""
     conn.executemany(
@@ -84,7 +108,7 @@ def add_samples(samples: list[Sample], conn=DB):
     conn.executemany("DELETE FROM samples WHERE zone = ? AND at < ?", [(z, cutoff) for z in {s.zone for s in samples}])
 
 
-@app.get("/samples", summary="Get samples", dependencies=service)
+@app.get("/samples", summary="Get samples", dependencies=service, responses=example(ZONE2))
 def get_samples(zone: str,
                 start: Optional[UtcTime] = Query(None, alias="from", description="Included, default the oldest"),
                 end: Optional[UtcTime] = Query(None, alias="to", description="Excluded, default the newest"),

@@ -24,6 +24,8 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                status: ok
   /check:
     post:
       summary: Check a command
@@ -48,7 +50,7 @@ paths:
                     - zone2
                     mode: suspend
                     repeat: once
-                    end: 2026-12-06T08:00
+                    end: 2026-12-19T08:00
               denied:
                 summary: A viewer tries to delete a window
                 value:
@@ -62,6 +64,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Decision'
+              examples:
+                add:
+                  value:
+                    allowed: true
+                    request:
+                      zones:
+                      - zone2
+                      mode: suspend
+                      repeat: once
+                      end: 2026-12-19T08:00
+                      start: 2026-12-18T15:43
+                    status: null
+                    reason: null
+                denied:
+                  value:
+                    allowed: false
+                    request: null
+                    status: 403
+                    reason: requires role operator (you are viewer)
         '422':
           description: Validation Error
           content:

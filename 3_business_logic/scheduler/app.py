@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from common import localtime
 from common.auth import require_service
-from common.service import create_app, run
+from common.service import create_app, example, run
 from common.tokens import create_token
 from resolve import horizon, mode_at, occurrences, timeline
 
@@ -138,8 +138,40 @@ app = create_app(title="Scheduler service",
                  description=DESCRIPTION)
 router = APIRouter(tags=["scheduler"], dependencies=[Depends(require_service)])
 
+# The examples in /docs, real answers with three windows: zone2 suspended until tomorrow 8:00, zone3 suspended
+# tomorrow night, zone1 irrigated every Monday and Thursday 6:30-6:45.
+MODES_EXAMPLE = {"at": "2026-12-18T15:43", "zones": {
+    "zone1": {"mode": "auto", "until": "2026-12-21T06:30", "next_mode": "irrigate", "window_ids": []},
+    "zone2": {"mode": "suspend", "until": "2026-12-19T08:00", "next_mode": "auto", "window_ids": [1]},
+    "zone3": {"mode": "auto", "until": "2026-12-19T18:00", "next_mode": "suspend", "window_ids": []}}}
+TIMELINE_EXAMPLE = {"from": "2026-12-18T00:00", "to": "2026-12-25T00:00", "zones": {
+    "zone1": [{"start": "2026-12-18T00:00", "end": "2026-12-21T06:30", "mode": "auto", "window_ids": []},
+              {"start": "2026-12-21T06:30", "end": "2026-12-21T06:45", "mode": "irrigate", "window_ids": [2]},
+              {"start": "2026-12-21T06:45", "end": "2026-12-24T06:30", "mode": "auto", "window_ids": []},
+              {"start": "2026-12-24T06:30", "end": "2026-12-24T06:45", "mode": "irrigate", "window_ids": [2]},
+              {"start": "2026-12-24T06:45", "end": "2026-12-25T00:00", "mode": "auto", "window_ids": []}],
+    "zone2": [{"start": "2026-12-18T00:00", "end": "2026-12-18T15:43", "mode": "auto", "window_ids": []},
+              {"start": "2026-12-18T15:43", "end": "2026-12-19T08:00", "mode": "suspend", "window_ids": [1]},
+              {"start": "2026-12-19T08:00", "end": "2026-12-25T00:00", "mode": "auto", "window_ids": []}],
+    "zone3": [{"start": "2026-12-18T00:00", "end": "2026-12-19T18:00", "mode": "auto", "window_ids": []},
+              {"start": "2026-12-19T18:00", "end": "2026-12-20T08:00", "mode": "suspend", "window_ids": [3]},
+              {"start": "2026-12-20T08:00", "end": "2026-12-25T00:00", "mode": "auto", "window_ids": []}]}}
+OCCURRENCES_EXAMPLE = {"from": "2026-12-18T00:00", "to": "2026-12-25T00:00", "occurrences": [
+    {"window_id": 1, "zone": "zone2", "mode": "suspend", "repeat": "once", "start": "2026-12-18T15:43",
+     "end": "2026-12-19T08:00", "days": None, "note": "frost", "created_by": "anna.rossi@example.com",
+     "created_at": "2026-12-18T14:43:48Z"},
+    {"window_id": 3, "zone": "zone3", "mode": "suspend", "repeat": "once", "start": "2026-12-19T18:00",
+     "end": "2026-12-20T08:00", "days": None, "note": None, "created_by": "anna.rossi@example.com",
+     "created_at": "2026-12-18T14:43:48Z"},
+    {"window_id": 2, "zone": "zone1", "mode": "irrigate", "repeat": "weekly", "start": "2026-12-21T06:30",
+     "end": "2026-12-21T06:45", "days": ["mon", "thu"], "note": None, "created_by": "anna.rossi@example.com",
+     "created_at": "2026-12-18T14:43:48Z"},
+    {"window_id": 2, "zone": "zone1", "mode": "irrigate", "repeat": "weekly", "start": "2026-12-24T06:30",
+     "end": "2026-12-24T06:45", "days": ["mon", "thu"], "note": None, "created_by": "anna.rossi@example.com",
+     "created_at": "2026-12-18T14:43:48Z"}]}
 
-@router.get("/modes", summary="Mode of each zone")
+
+@router.get("/modes", summary="Mode of each zone", responses=example(MODES_EXAMPLE))
 def modes(at: Optional[str] = Query(None, description="Instant, YYYY-MM-DDTHH:MM (Rome). Default: now"),
           zone: Optional[str] = ZONE) -> Modes:
     """Each zone's mode at a moment (default now), until when it lasts and what comes next.
@@ -155,7 +187,7 @@ def modes(at: Optional[str] = Query(None, description="Instant, YYYY-MM-DDTHH:MM
     }
 
 
-@router.get("/timeline", summary="Modes over a period")
+@router.get("/timeline", summary="Modes over a period", responses=example(TIMELINE_EXAMPLE))
 def get_timeline(start: Optional[str] = FROM, end: Optional[str] = TO, zone: Optional[str] = ZONE) -> Timeline:
     """Each zone's effective mode over a period, as consecutive segments with overlaps resolved. Used for
     the calendar."""
@@ -169,7 +201,7 @@ def get_timeline(start: Optional[str] = FROM, end: Optional[str] = TO, zone: Opt
     }
 
 
-@router.get("/occurrences", summary="Windows in a period")
+@router.get("/occurrences", summary="Windows in a period", responses=example(OCCURRENCES_EXAMPLE))
 def get_occurrences(start: Optional[str] = FROM, end: Optional[str] = TO,
                     zone: Optional[str] = ZONE) -> Occurrences:
     """Every occurrence of every window in the period (weekly windows expanded), with the id needed to

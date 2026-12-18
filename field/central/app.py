@@ -236,21 +236,21 @@ class Zone(BaseModel):
     decision: Decision
 
 
-EXAMPLE = {
-    "field_weather": {"raining": False, "description": "clear sky", "temperature": 12.4, "humidity": 61,
-                      "wind_speed": 2.1, "location": "Trento", "lat": 46.07, "lon": 11.12,
-                      "updated_at": "2026-12-06T10:00:00Z"},
-    "zones": {"zone1": {
-        "soil": {"median": 52.3},
-        "sensors": {f"soil-zone1-{i}": {"state": "online", "value": v, "suspect": False}
-                    for i, v in ((1, 51.8), (2, 52.3), (3, 53.0))},
-        "air": {"temperature": 12.44, "humidity": 63.5},
-        "vpd": {"kpa": 0.527, "band": "ok"},
+EXAMPLE = {     # a real answer (one zone shown)
+    "field_weather": {"raining": False, "description": "broken clouds", "temperature": 4.2, "humidity": 81,
+                      "wind_speed": 1.5, "location": "Trento", "lat": 46.07, "lon": 11.12,
+                      "updated_at": "2026-12-18T14:37:11Z"},
+    "zones": {"zone2": {
+        "soil": {"median": 38.9},
+        "sensors": {"soil-zone2-1": {"state": "online", "value": 44.35, "suspect": False},
+                    "soil-zone2-2": {"state": "online", "value": 36.36, "suspect": False},
+                    "soil-zone2-3": {"state": "online", "value": 38.92, "suspect": False}},
+        "air": {"temperature": 4.36, "humidity": 80.02},
+        "vpd": {"kpa": 0.167, "band": "low"},
         "sprinkler": {"state": "off"},
-        "rain": "off",
-        "schedule": {"mode": "auto", "until": None},
-        "decision": {"action": None, "reason": "soil 52% >= threshold 31%", "soil_threshold": 30.9},
-    }},
+        "rain": "on",
+        "schedule": {"mode": "suspend", "until": "2026-12-19T08:00"},
+        "decision": {"action": None, "reason": "suspend by schedule: no irrigation", "soil_threshold": 25.5}}},
 }
 
 
@@ -290,7 +290,8 @@ app = FastAPI(title="Central node", lifespan=lifespan,
               description=DESCRIPTION)
 
 
-@app.get("/health", summary="Health check")
+@app.get("/health", summary="Health check",
+         responses={200: {"content": {"application/json": {"example": {"status": "ok"}}}}})
 def health():
     """Used by Docker Compose to know the service is up."""
     return {"status": "ok"}
@@ -302,6 +303,16 @@ def zones() -> FieldView:
     plus the field's weather. The field adapter reads it every second. A zone appears after its first
     readings."""
     return {"field_weather": field_weather, "zones": views}
+
+
+def openapi():
+    """FastAPI drops every null from the spec, even inside the examples: put EXAMPLE back as written."""
+    if app.openapi_schema is None:
+        FastAPI.openapi(app)["components"]["schemas"]["FieldView"]["examples"] = [EXAMPLE]
+    return app.openapi_schema
+
+
+app.openapi = openapi
 
 
 if __name__ == "__main__":

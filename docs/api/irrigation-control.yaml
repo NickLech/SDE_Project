@@ -35,6 +35,8 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                status: ok
   /schedules:
     post:
       tags:
@@ -59,7 +61,8 @@ paths:
                   zones:
                   - zone2
                   mode: suspend
-                  end: 2026-12-04T08:00
+                  end: 2026-12-19T08:00
+                  note: frost
               weekly:
                 summary: Water zone 1 every Monday and Thursday 6:30-6:45
                 value:
@@ -78,6 +81,52 @@ paths:
           content:
             application/json:
               schema: {}
+              examples:
+                pause:
+                  value:
+                    windows:
+                    - id: 1
+                      zone: zone2
+                      mode: suspend
+                      repeat: once
+                      start: 2026-12-18T15:43
+                      end: 2026-12-19T08:00
+                      days: null
+                      note: frost
+                      created_by: anna.rossi@example.com
+                      created_at: '2026-12-18T14:43:48Z'
+                    modes:
+                      zone2: &id002
+                        mode: suspend
+                        until: 2026-12-19T08:00
+                        next_mode: auto
+                        window_ids:
+                        - 1
+                    applied:
+                    - zone2
+                weekly:
+                  value:
+                    windows:
+                    - id: 2
+                      zone: zone1
+                      mode: irrigate
+                      repeat: weekly
+                      start: 06:30
+                      end: 06:45
+                      days:
+                      - mon
+                      - thu
+                      note: null
+                      created_by: anna.rossi@example.com
+                      created_at: '2026-12-18T14:43:48Z'
+                    modes:
+                      zone1: &id001
+                        mode: auto
+                        until: 2026-12-21T06:30
+                        next_mode: irrigate
+                        window_ids: []
+                    applied:
+                    - zone1
         '422':
           description: Validation Error
           content:
@@ -132,6 +181,95 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                from: 2026-12-18T00:00
+                to: 2026-12-25T00:00
+                now:
+                  zone1: *id001
+                  zone2: *id002
+                  zone3:
+                    mode: auto
+                    until: null
+                    next_mode: null
+                    window_ids: []
+                timeline:
+                  zone1:
+                  - start: 2026-12-18T00:00
+                    end: 2026-12-21T06:30
+                    mode: auto
+                    window_ids: []
+                  - start: 2026-12-21T06:30
+                    end: 2026-12-21T06:45
+                    mode: irrigate
+                    window_ids:
+                    - 2
+                  - start: 2026-12-21T06:45
+                    end: 2026-12-24T06:30
+                    mode: auto
+                    window_ids: []
+                  - start: 2026-12-24T06:30
+                    end: 2026-12-24T06:45
+                    mode: irrigate
+                    window_ids:
+                    - 2
+                  - start: 2026-12-24T06:45
+                    end: 2026-12-25T00:00
+                    mode: auto
+                    window_ids: []
+                  zone2:
+                  - start: 2026-12-18T00:00
+                    end: 2026-12-18T15:43
+                    mode: auto
+                    window_ids: []
+                  - start: 2026-12-18T15:43
+                    end: 2026-12-19T08:00
+                    mode: suspend
+                    window_ids:
+                    - 1
+                  - start: 2026-12-19T08:00
+                    end: 2026-12-25T00:00
+                    mode: auto
+                    window_ids: []
+                  zone3:
+                  - start: 2026-12-18T00:00
+                    end: 2026-12-25T00:00
+                    mode: auto
+                    window_ids: []
+                windows:
+                - window_id: 1
+                  zone: zone2
+                  mode: suspend
+                  repeat: once
+                  start: 2026-12-18T15:43
+                  end: 2026-12-19T08:00
+                  days: null
+                  note: frost
+                  created_by: anna.rossi@example.com
+                  created_at: '2026-12-18T14:43:48Z'
+                - window_id: 2
+                  zone: zone1
+                  mode: irrigate
+                  repeat: weekly
+                  start: 2026-12-21T06:30
+                  end: 2026-12-21T06:45
+                  days:
+                  - mon
+                  - thu
+                  note: null
+                  created_by: anna.rossi@example.com
+                  created_at: '2026-12-18T14:43:48Z'
+                - window_id: 2
+                  zone: zone1
+                  mode: irrigate
+                  repeat: weekly
+                  start: 2026-12-24T06:30
+                  end: 2026-12-24T06:45
+                  days:
+                  - mon
+                  - thu
+                  note: null
+                  created_by: anna.rossi@example.com
+                  created_at: '2026-12-18T14:43:48Z'
         '422':
           description: Validation Error
           content:
@@ -162,6 +300,25 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                deleted:
+                  id: 3
+                  zone: zone3
+                  mode: suspend
+                  repeat: once
+                  start: 2026-12-19T18:00
+                  end: 2026-12-20T08:00
+                  days: null
+                  note: null
+                  created_by: anna.rossi@example.com
+                  created_at: '2026-12-18T14:43:48Z'
+                mode:
+                  mode: auto
+                  until: null
+                  next_mode: null
+                  window_ids: []
+                applied:
+                - zone3
         '422':
           description: Validation Error
           content:
@@ -189,6 +346,8 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                rain_mode: rain
         '422':
           description: Validation Error
           content:
@@ -218,6 +377,8 @@ components:
           - rain
           title: Mode
           description: 'auto: it rains when it really rains at the field; dry: no rain; rain: rain on every zone'
+          examples:
+          - rain
       type: object
       required:
       - mode

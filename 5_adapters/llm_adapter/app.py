@@ -27,11 +27,11 @@ import uuid
 from typing import Literal, Optional
 
 import httpx
-from fastapi import Depends, HTTPException
+from fastapi import Body, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from common.auth import require_service
-from common.service import create_app, run
+from common.service import create_app, example, run
 
 PORT = 5530
 TIMEOUT_S = 300             # a local model can be slow
@@ -155,7 +155,9 @@ app = create_app(title="LLM adapter",
                  description=DESCRIPTION)
 
 
-@app.get("/config", summary="Current configuration")
+@app.get("/config", summary="Current configuration", responses=example({
+    "configured": True, "base_url": "http://llm-server:8080/v1", "model": "qwen3-14b", "temperature": 1.0,
+    "reasoning_effort": "low"}))
 async def get_config():
     """The LLM server and the model in use; `model` is null when the server cannot be reached. Shown in the
     dashboard's status menu."""
@@ -169,8 +171,30 @@ async def get_config():
             "temperature": float(TEMPERATURE) if TEMPERATURE else None, "reasoning_effort": EFFORT or None}
 
 
-@app.post("/chat", summary="Ask the model", dependencies=[Depends(require_service)])
-async def chat(body: Chat) -> Answer:
+# The examples in /docs: a question about zone 2, the tool call the model asks for, then its answer.
+TOOL = {"name": "get_field_status", "description": "The current state of the field, or of one zone",
+        "parameters": {"type": "object",
+                       "properties": {"zone": {"type": "string", "enum": ["zone1", "zone2", "zone3"]}}}}
+CALL = {"id": "call_8f2a1c", "name": "get_field_status", "arguments": {"zone": "zone2"}}
+QUESTION = {"role": "user", "content": "How dry is zone 2?"}
+SYSTEM = "You are PICO, the assistant of an irrigated field."
+CHAT_EXAMPLES = {
+    "question": {"summary": "A question, with the tools the model may use",
+                 "value": {"system": SYSTEM, "messages": [QUESTION], "tools": [TOOL]}},
+    "tool result": {"summary": "The same conversation, with the result of the tool it called", "value": {
+        "system": SYSTEM, "tools": [TOOL], "messages": [
+            QUESTION, {"role": "assistant", "content": None, "tool_calls": [CALL]},
+            {"role": "tool", "tool_call_id": "call_8f2a1c",
+             "content": '{"soil": {"median": 38.9}, "rain": "on", "decision": {"soil_threshold": 25.5}}'}]}},
+}
+ANSWERS = example(
+    tool_call={"text": None, "tool_calls": [CALL], "model": "qwen3-14b"},
+    answer={"text": "Zone 2 is at 38.9% soil moisture, above its 25.5% threshold, and it is raining: it does not "
+                    "need water now.", "tool_calls": [], "model": "qwen3-14b"})
+
+
+@app.post("/chat", summary="Ask the model", dependencies=[Depends(require_service)], responses=ANSWERS)
+async def chat(body: Chat = Body(openapi_examples=CHAT_EXAMPLES)) -> Answer:
     """Sends the conversation and the tools; returns the model's answer, or the tool calls it wants first.
     telegram_assistant repeats it until the model answers in words."""
     name = await model()

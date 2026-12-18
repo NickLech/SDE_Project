@@ -29,6 +29,8 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                status: ok
   /notify/schedule:
     post:
       summary: Notify a schedule change
@@ -41,6 +43,25 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ScheduleChange'
+            examples:
+              added:
+                summary: Anna suspended zone 2 until tomorrow 8:00
+                value:
+                  action: added
+                  windows:
+                  - id: 1
+                    zone: zone2
+                    mode: suspend
+                    repeat: once
+                    start: 2026-12-18T15:43
+                    end: 2026-12-19T08:00
+                    note: frost
+                    created_by: anna.rossi@example.com
+                    created_at: '2026-12-18T14:43:48Z'
+                  by:
+                    email: anna.rossi@example.com
+                    display_name: Anna Rossi
+                    role: operator
         required: true
       responses:
         '202':
@@ -48,6 +69,8 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                status: queued
         '422':
           description: Validation Error
           content:

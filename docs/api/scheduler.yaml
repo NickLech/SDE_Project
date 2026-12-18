@@ -26,6 +26,8 @@ paths:
           content:
             application/json:
               schema: {}
+              example:
+                status: ok
   /modes:
     get:
       tags:
@@ -65,6 +67,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Modes'
+              example:
+                at: 2026-12-18T15:43
+                zones:
+                  zone1:
+                    mode: auto
+                    until: 2026-12-21T06:30
+                    next_mode: irrigate
+                    window_ids: []
+                  zone2:
+                    mode: suspend
+                    until: 2026-12-19T08:00
+                    next_mode: auto
+                    window_ids:
+                    - 1
+                  zone3:
+                    mode: auto
+                    until: 2026-12-19T18:00
+                    next_mode: suspend
+                    window_ids: []
         '422':
           description: Validation Error
           content:
@@ -120,6 +141,61 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Timeline'
+              example:
+                from: 2026-12-18T00:00
+                to: 2026-12-25T00:00
+                zones:
+                  zone1:
+                  - start: 2026-12-18T00:00
+                    end: 2026-12-21T06:30
+                    mode: auto
+                    window_ids: []
+                  - start: 2026-12-21T06:30
+                    end: 2026-12-21T06:45
+                    mode: irrigate
+                    window_ids:
+                    - 2
+                  - start: 2026-12-21T06:45
+                    end: 2026-12-24T06:30
+                    mode: auto
+                    window_ids: []
+                  - start: 2026-12-24T06:30
+                    end: 2026-12-24T06:45
+                    mode: irrigate
+                    window_ids:
+                    - 2
+                  - start: 2026-12-24T06:45
+                    end: 2026-12-25T00:00
+                    mode: auto
+                    window_ids: []
+                  zone2:
+                  - start: 2026-12-18T00:00
+                    end: 2026-12-18T15:43
+                    mode: auto
+                    window_ids: []
+                  - start: 2026-12-18T15:43
+                    end: 2026-12-19T08:00
+                    mode: suspend
+                    window_ids:
+                    - 1
+                  - start: 2026-12-19T08:00
+                    end: 2026-12-25T00:00
+                    mode: auto
+                    window_ids: []
+                  zone3:
+                  - start: 2026-12-18T00:00
+                    end: 2026-12-19T18:00
+                    mode: auto
+                    window_ids: []
+                  - start: 2026-12-19T18:00
+                    end: 2026-12-20T08:00
+                    mode: suspend
+                    window_ids:
+                    - 3
+                  - start: 2026-12-20T08:00
+                    end: 2026-12-25T00:00
+                    mode: auto
+                    window_ids: []
         '422':
           description: Validation Error
           content:
@@ -175,6 +251,54 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Occurrences'
+              example:
+                from: 2026-12-18T00:00
+                to: 2026-12-25T00:00
+                occurrences:
+                - window_id: 1
+                  zone: zone2
+                  mode: suspend
+                  repeat: once
+                  start: 2026-12-18T15:43
+                  end: 2026-12-19T08:00
+                  days: null
+                  note: frost
+                  created_by: anna.rossi@example.com
+                  created_at: '2026-12-18T14:43:48Z'
+                - window_id: 3
+                  zone: zone3
+                  mode: suspend
+                  repeat: once
+                  start: 2026-12-19T18:00
+                  end: 2026-12-20T08:00
+                  days: null
+                  note: null
+                  created_by: anna.rossi@example.com
+                  created_at: '2026-12-18T14:43:48Z'
+                - window_id: 2
+                  zone: zone1
+                  mode: irrigate
+                  repeat: weekly
+                  start: 2026-12-21T06:30
+                  end: 2026-12-21T06:45
+                  days:
+                  - mon
+                  - thu
+                  note: null
+                  created_by: anna.rossi@example.com
+                  created_at: '2026-12-18T14:43:48Z'
+                - window_id: 2
+                  zone: zone1
+                  mode: irrigate
+                  repeat: weekly
+                  start: 2026-12-24T06:30
+                  end: 2026-12-24T06:45
+                  days:
+                  - mon
+                  - thu
+                  note: null
+                  created_by: anna.rossi@example.com
+                  created_at: '2026-12-18T14:43:48Z'
         '422':
           description: Validation Error
           content:

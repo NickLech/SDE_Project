@@ -3,10 +3,12 @@ import sqlite3
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
+from common.service import example
 from components.db import DB, active_admins_except, log_event, user_out
 from components.deps import current_user, user_role
+from components.examples import ADMIN, USER
 
 router = APIRouter(tags=["users"])
 Role = Literal["admin", "operator", "viewer"]
@@ -14,9 +16,9 @@ EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class NewUser(BaseModel):
-    email: str
-    role: Role = "viewer"
-    display_name: Optional[str] = None
+    email: str = Field(examples=["anna.rossi@example.com"])
+    role: Role = Field("viewer", examples=["operator"])
+    display_name: Optional[str] = Field(None, examples=["Anna Rossi"])
 
     @field_validator("email")
     @classmethod
@@ -28,9 +30,9 @@ class NewUser(BaseModel):
 
 
 class UserPatch(BaseModel):
-    role: Optional[Role] = None
-    active: Optional[bool] = None
-    display_name: Optional[str] = None
+    role: Optional[Role] = Field(None, examples=["operator"])
+    active: Optional[bool] = Field(None, examples=[True])
+    display_name: Optional[str] = Field(None, examples=["Anna Rossi"])
 
 
 def _get(db, user_id):
@@ -40,13 +42,13 @@ def _get(db, user_id):
     return row
 
 
-@router.get("/users/me", summary="Current user")
+@router.get("/users/me", summary="Current user", responses=example(USER))
 def me(ctx=Depends(current_user)):
     """The caller's account and current role. Services call it to check who is making a request."""
     return user_out(ctx["row"])
 
 
-@router.get("/users", summary="List users")
+@router.get("/users", summary="List users", responses=example([ADMIN, USER]))
 def list_users(role: Optional[Role] = None, active: Optional[bool] = None,
                _=Depends(user_role("admin")), db=DB):
     """All users, optionally only one role or only active ones (admin)."""
@@ -60,7 +62,8 @@ def list_users(role: Optional[Role] = None, active: Optional[bool] = None,
     return [user_out(r) for r in db.execute(sql + " ORDER BY id", args)]
 
 
-@router.post("/users", summary="Add a user", status_code=201)
+@router.post("/users", summary="Add a user", status_code=201,
+             responses=example(USER | {"last_login_at": None, "telegram_linked": False}, 201))
 def create_user(body: NewUser, ctx=Depends(user_role("admin")), db=DB):
     """Allows a new Google account to sign in, with a role (admin)."""
     try:
@@ -72,13 +75,13 @@ def create_user(body: NewUser, ctx=Depends(user_role("admin")), db=DB):
     return user_out(_get(db, cur.lastrowid))
 
 
-@router.get("/users/{user_id}", summary="Get a user")
+@router.get("/users/{user_id}", summary="Get a user", responses=example(USER))
 def get_user(user_id: int, _=Depends(user_role("admin")), db=DB):
     """One user's account (admin)."""
     return user_out(_get(db, user_id))
 
 
-@router.patch("/users/{user_id}", summary="Change a user")
+@router.patch("/users/{user_id}", summary="Change a user", responses=example(USER))
 def patch_user(user_id: int, body: UserPatch, ctx=Depends(user_role("admin")), db=DB):
     """Changes a user's role, name or active state (admin). An inactive user can no longer sign in. The
     last active admin cannot be demoted or deactivated."""

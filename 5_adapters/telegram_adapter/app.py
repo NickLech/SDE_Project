@@ -25,7 +25,7 @@ from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from common.auth import require_service
-from common.service import create_app, run
+from common.service import create_app, example, run
 
 PORT = 5520
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
@@ -69,29 +69,39 @@ service = [Depends(require_service)]
 
 
 class Button(BaseModel):
-    text: str = Field(min_length=1, max_length=64, description="What the button shows")
-    data: str = Field(min_length=1, max_length=64, description="What /updates returns when it is pressed")
+    text: str = Field(min_length=1, max_length=64, description="What the button shows", examples=["Confirm"])
+    data: str = Field(min_length=1, max_length=64, description="What /updates returns when it is pressed",
+                      examples=["confirm"])
 
 
 HTML = ("true: the text uses Telegram's HTML (<b>, <i>, <code>; < > & written &lt; &gt; &amp;); "
         "false: plain text")
 
 
+EXAMPLE_CHAT_ID = 418093345      # in the examples of /docs
+
+
 class Message(BaseModel):
-    chat_id: int
-    text: str = Field(min_length=1, max_length=4096, description="The text (Telegram's limit is 4096 characters)")
-    html: bool = Field(False, description=HTML)
-    buttons: Optional[list[Button]] = Field(None, max_length=4, description="One row of buttons under the text")
+    chat_id: int = Field(examples=[EXAMPLE_CHAT_ID])
+    text: str = Field(min_length=1, max_length=4096, description="The text (Telegram's limit is 4096 characters)",
+                      examples=["<b>Want to confirm this change?</b>"])
+    html: bool = Field(False, description=HTML, examples=[True])
+    buttons: Optional[list[Button]] = Field(None, max_length=4, description="One row of buttons under the text",
+                                            examples=[[{"text": "Confirm", "data": "confirm"},
+                                                       {"text": "Cancel", "data": "cancel"}]])
 
 
 class Edit(BaseModel):
-    text: Optional[str] = Field(None, min_length=1, max_length=4096, description="The new text; none: keep it")
-    html: bool = Field(False, description=HTML)
+    text: Optional[str] = Field(None, min_length=1, max_length=4096, description="The new text; none: keep it",
+                                examples=["<b>Done.</b> Zone 2 is suspended until Sat 19 Dec, 08:00."])
+    html: bool = Field(False, description=HTML, examples=[True])
 
 
 class Photo(BaseModel):
-    chat_id: int
-    image: str = Field(description="The picture, PNG or JPEG, base64 (at most 10 MB)", max_length=14_000_000)
+    chat_id: int = Field(examples=[EXAMPLE_CHAT_ID])
+    image: str = Field(description="The picture, PNG or JPEG, base64 (at most 10 MB)", max_length=14_000_000,
+                       examples=["iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAj"   # 1 pixel
+                                 "CB0C8AAAAASUVORK5CYII="])
 
 
 def _text(params, body):
@@ -99,7 +109,7 @@ def _text(params, body):
     return params | {"text": body.text} | ({"parse_mode": "HTML"} if body.html else {})
 
 
-@app.post("/messages", summary="Send a message", dependencies=service)
+@app.post("/messages", summary="Send a message", dependencies=service, responses=example({"message_id": 407}))
 async def send_message(body: Message):
     """Sends a text to a chat, optionally with a row of buttons. Returns the message id."""
     params = _text({"chat_id": body.chat_id}, body)
@@ -121,7 +131,7 @@ async def edit_message(chat_id: int, message_id: int, body: Edit):
                                                  "reply_markup": {"inline_keyboard": []}})
 
 
-@app.post("/photos", summary="Send a picture", dependencies=service)
+@app.post("/photos", summary="Send a picture", dependencies=service, responses=example({"message_id": 408}))
 async def send_photo(body: Photo):
     """Sends an image, such as a chart, to a chat. Returns the message id."""
     image = base64.b64decode(body.image)
@@ -137,8 +147,10 @@ async def typing(chat_id: int):
 
 class Profile(BaseModel):
     description: str = Field(max_length=512, description='Shown in an empty chat with the bot, under '
-                                                         '"What can this bot do?"; empty: none')
-    short_description: str = Field(max_length=120, description="Shown on the bot's profile page; empty: none")
+                                                         '"What can this bot do?"; empty: none',
+                             examples=["Ask me about the field: soil, weather and the irrigation schedule."])
+    short_description: str = Field(max_length=120, description="Shown on the bot's profile page; empty: none",
+                                   examples=["PICO, the Personal IoT Conversational Operator of an irrigated field."])
 
 
 @app.put("/profile", summary="Set the bot's description", status_code=204, dependencies=service)
@@ -156,7 +168,13 @@ async def _acknowledge(press_id):
         log.warning("button press not acknowledged: %s", exc.detail)
 
 
-@app.get("/updates", summary="Read incoming messages", dependencies=service)
+UPDATES_EXAMPLE = [
+    {"update_id": 731542210, "chat_id": EXAMPLE_CHAT_ID, "text": "How dry is zone 2?", "button": None},
+    {"update_id": 731542211, "chat_id": EXAMPLE_CHAT_ID, "text": None,
+     "button": {"data": "confirm", "message_id": 401}}]
+
+
+@app.get("/updates", summary="Read incoming messages", dependencies=service, responses=example(UPDATES_EXAMPLE))
 async def get_updates(offset: int = Query(0, description="The last update_id seen + 1: confirms them"),
                       timeout: int = Query(30, ge=0, le=LONG_POLL_MAX_S, description="Seconds to wait for one")):
     """Messages and button presses sent to the bot since `offset`, waiting up to `timeout` seconds for new

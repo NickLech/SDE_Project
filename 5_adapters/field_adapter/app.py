@@ -22,7 +22,7 @@ from fastapi import Body, Depends
 from pydantic import BaseModel, Field
 
 from common.auth import require_service
-from common.service import create_app, run
+from common.service import create_app, example, run
 
 MQTT_HOST = os.environ.get("MQTT_HOST", "localhost")
 CENTRAL_URL = "http://central:5000"
@@ -95,7 +95,7 @@ class RainModeOut(BaseModel):
 
 
 EXAMPLES = {
-    "suspend": {"summary": "Suspend until tomorrow 8:00", "value": {"mode": "suspend", "until": "2026-12-04T08:00"}},
+    "suspend": {"summary": "Suspend until tomorrow 8:00", "value": {"mode": "suspend", "until": "2026-12-19T08:00"}},
     "auto": {"summary": "Back to auto", "value": {"mode": "auto", "until": None}},
 }
 RAIN_EXAMPLES = {
@@ -116,14 +116,40 @@ app = create_app(title="Field adapter",
                  description=DESCRIPTION)
 
 
-@app.get("/modes", summary="Current mode of every zone", dependencies=[Depends(require_service)])
+MODES_EXAMPLE = {"zone1": {"mode": "auto", "until": "2026-12-21T06:30"},
+                 "zone2": {"mode": "suspend", "until": "2026-12-19T08:00"},
+                 "zone3": {"mode": "auto", "until": None}}
+
+
+@app.get("/modes", summary="Current mode of every zone", dependencies=[Depends(require_service)],
+         responses=example(MODES_EXAMPLE))
 def get_modes() -> dict[str, Mode]:
     """The irrigation mode last set on each zone (auto if never set). irrigation_control compares it with
     the scheduled one."""
     return modes
 
 
-@app.get("/zones", summary="Current state of the field", dependencies=[Depends(require_service)])
+ZONES_EXAMPLE = {
+    "field_weather": {"raining": False, "description": "broken clouds", "temperature": 4.2, "humidity": 81,
+                      "wind_speed": 1.5, "location": "Trento", "lat": 46.07, "lon": 11.12,
+                      "updated_at": "2026-12-18T14:37:11Z"},
+    "zones": {"zone2": {
+        "soil": {"median": 38.9},
+        "sensors": {"soil-zone2-1": {"state": "online", "value": 44.35, "suspect": False},
+                    "soil-zone2-2": {"state": "online", "value": 36.36, "suspect": False},
+                    "soil-zone2-3": {"state": "online", "value": 38.92, "suspect": False}},
+        "air": {"temperature": 4.36, "humidity": 80.02},
+        "vpd": {"kpa": 0.167, "band": "low"},
+        "sprinkler": {"state": "off"},
+        "rain": "on",
+        "schedule": {"mode": "suspend", "until": "2026-12-19T08:00"},
+        "decision": {"action": None, "reason": "suspend by schedule: no irrigation", "soil_threshold": 25.5}}},
+    "rain_mode": "rain",
+}
+
+
+@app.get("/zones", summary="Current state of the field", dependencies=[Depends(require_service)],
+         responses=example(ZONES_EXAMPLE))
 def get_zones():
     """Each zone's state as the central node reports it, the field's weather and the rain mode. A zone
     appears after its first readings."""
@@ -131,7 +157,8 @@ def get_zones():
         return {**json.load(response), "rain_mode": rain_mode}
 
 
-@app.put("/zones/{zone}/mode", summary="Set a zone's mode", dependencies=[Depends(require_service)])
+@app.put("/zones/{zone}/mode", summary="Set a zone's mode", dependencies=[Depends(require_service)],
+         responses=example({"mode": "suspend", "until": "2026-12-19T08:00", "zone": "zone2"}))
 def set_mode(zone: Zone, body: Mode = Body(openapi_examples=EXAMPLES)) -> ZoneMode:
     """Sends a zone's irrigation mode (auto, suspend or irrigate) to the central node, which applies it at
     once. Called by irrigation_control when the schedule changes."""
@@ -140,7 +167,8 @@ def set_mode(zone: Zone, body: Mode = Body(openapi_examples=EXAMPLES)) -> ZoneMo
     return {"zone": zone, **modes[zone]}
 
 
-@app.put("/rain-mode", summary="Override the rain", dependencies=[Depends(require_service)])
+@app.put("/rain-mode", summary="Override the rain", dependencies=[Depends(require_service)],
+         responses=example({"rain_mode": "rain"}))
 def set_rain_mode(body: RainMode = Body(openapi_examples=RAIN_EXAMPLES)) -> RainModeOut:
     """Forces rain or dry weather on every zone of the simulator, or goes back to the real weather (auto).
     Called by irrigation_control."""
