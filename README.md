@@ -1,143 +1,198 @@
-# Conversational Control of a Service Oriented IoT Field
+<div align="center">
 
-An irrigated field (simulated) that you control from a web dashboard or by writing to a Telegram bot. The services run in 20 Docker containers.
+<h1 style="font-weight: 900;">PICO: Conversational Control of a Service-Oriented IoT Field</h1>
 
-- [Getting started](#getting-started)
-- [API documentation](#api-documentation)
-- [Report](docs/report/)
+Developed by Gianluca Rigatti and Niccolò Lechthaler for the *Service Design and Engineering* course @UniTN, 2026/2027.
 
-## Getting started
+![Python 3.12](https://img.shields.io/badge/Python-3.12-306998?style=for-the-badge&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)
+![Dash|Plotly](https://img.shields.io/badge/Dash|Plotly-0F172A?style=for-the-badge&logo=plotly&logoColor=white)
+![MCP](https://img.shields.io/badge/MCP-6D28D9?style=for-the-badge&logo=modelcontextprotocol&logoColor=white)
+![MQTT Mosquitto](https://img.shields.io/badge/MQTT%20Mosquitto-3C5280?style=for-the-badge&logo=eclipsemosquitto&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-0B132B?style=for-the-badge&logo=sqlite&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-0EA5E9?style=for-the-badge&logo=docker&logoColor=white)
+![Telegram](https://img.shields.io/badge/Telegram-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)
 
-### What you need
+</div>
 
-- Docker with Compose, Docker Engine 25 or later (for example Docker Desktop), and Git.
-- Free ports on your computer: 1883, 5100, 5200, 5300, 5400, 5410, 5420, 5500, 5510, 5520, 5530, 5600, 5700, 5800, 5900 and 8050.
-- An OpenWeather account. The Google client, the Telegram bot and the language model are optional: see the table.
+<div align="center">
 
-| To use | Fill in `.env` |
+<img src="assets/dashboard-overview.png" width="64.9%" alt="Dashboard: the live state of the three zones">
+<img src="assets/pico-chat.png" width="32.2%" alt="PICO: a conversation on Telegram, with a chart of the history">
+<br>
+<img src="assets/dashboard-schedule.png" width="32.2%" alt="Dashboard: the irrigation schedule">
+<img src="assets/dashboard-zone.png" width="32.2%" alt="Dashboard: the detail of a zone">
+<img src="assets/dashboard-login.png" width="32.2%" alt="Dashboard: the login page">
+
+</div>
+
+## 🌱 About the Project
+
+**PICO** (Personal IoT Conversational Operator) is a Telegram bot, connected to a Large Language Model, that can monitor and interact with an irrigated agricultural field.
+
+For the purpose of this project, the field is simulated as three zones, each with soil moisture, temperature and humidity sensors and a sprinkler. 
+
+PICO works alongside a Dash **web dashboard**, both offering:
+
+- the live state of the field and its history;
+- the current weather and the forecast through the OpenWeather API;
+- a schedule to suspend or force irrigation for each zone, once or weekly;
+- the management of the authorized users, which can be assigned different roles.
+
+Linked Telegram chats are also notified when the schedule changes and when rain starts or stops.
+
+| Role | Can do |
 |---|---|
-| The dashboard, signing in without Google (testing only) | `JWT_SECRET`, `ADMIN_EMAIL`, `OPENWEATHER_API_KEY`, and `DEV_LOGIN=1` |
-| Sign in with Google | also `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
-| Telegram notifications | also `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` |
-| Questions and commands to the bot, in words | also `LLM_BASE_URL` |
+| **Viewer** | Read everything about the field |
+| **Operator** | Also add and remove schedule windows |
+| **Admin** | Also manage the users and their roles |
 
-### 1. Get the code and create `.env`
+> [!TIP]
+> **🚀 TL;DR - Run with Docker**
+>
+> ```bash
+> git clone https://github.com/NickLech/SDE_Project.git
+> cd SDE_Project
+> cp .env.example .env          # then fill it in
+> docker compose up -d --build
+> ```
+>
+> Open **http://localhost:8050** in your browser.
+> See [Getting Started](#-getting-started) for the accounts, API keys and the settings that `.env` needs.
 
+## 📂 Repository Structure
+
+```text
+.
+├── 📂 1_ui/                 # Dashboard and Telegram assistant
+├── 📂 2_process_centric/    # Process-centric Services
+├── 📂 3_business_logic/     # Business logic Services
+├── 📂 4_data/               # Data services (SQLite)
+├── 📂 5_adapters/           # Adapters to access the field and external services
+├── 📂 assets/               # Assets (images, etc.) for README.md
+├── 📂 common/               # Code shared by the services
+├── 📂 docs/
+│   └── 📂 api/              # Exported API specifications
+├── 📂 field/                # Simulated field
+├── 📄 .env.example
+├── 📄 docker-compose.yml
+└── 📄 README.md
 ```
+
+## 🚀 Getting Started
+
+> [!IMPORTANT]
+> The intended deplyment scenario is one installation per farmer, which runs its own copy of the system. The dashboard and PICO are designed to be used by multiple users, but they share the same field and the same Telegram bot.
+
+**Requirements:** Git, Docker Engine 25 or later with Compose (for example Docker Desktop), and these free ports:
+
+- **Simulated field:** 1883 (MQTT broker) and 5100 (central node).
+- **Services:** 5200, 5300, 5400, 5410, 5420, 5500, 5510, 5520, 5530, 5600, 5700, 5800 and 5900.
+- **Dashboard:** 8050.
+
+### 1. Get the code
+
+```bash
 git clone https://github.com/NickLech/SDE_Project.git
 cd SDE_Project
-cp .env.example .env
+cp .env.example .env  # holds your deployment settings
 ```
 
-`.env` holds your secrets: Git ignores it, never commit it. Every setting is explained in [`.env.example`](.env.example). Fill in at least:
+### 2. Create the external accounts
 
-- `JWT_SECRET`: a long random string, which signs the tokens. Create one with `python -c "import secrets; print(secrets.token_urlsafe(32))"` or `openssl rand -hex 32`.
-- `ADMIN_EMAIL`: the email of the first admin. It must be a Google account if you sign in with Google. Nobody else can sign in until this admin adds them.
-- `OPENWEATHER_API_KEY`: from [your OpenWeather keys](https://home.openweathermap.org/api_keys). A new key can take some hours to become active.
+#### Google Cloud
 
-`WEATHER_LAT` and `WEATHER_LON` place the field; the values of the example work.
+1. In the [Google Auth Platform](https://console.cloud.google.com/auth/clients), create a project with **External** as audience.
+2. In **Clients**, create a client of type **Web application** with this authorized redirect URI: `http://localhost:5200/auth/callback`
+3. Copy its ID and secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 
-### 2. Create the Google client (to sign in with Google)
+#### Telegram
 
-1. Open the [Google Auth Platform](https://console.cloud.google.com/auth/clients) and create or choose a project. If asked, set it up first: an app name, your email, and **External** as audience.
-2. In **Audience**, while the app is in testing, add as **test users** the Google accounts that will sign in, yours included.
-3. In **Clients**, create a client of type **Web application** and add this **authorized redirect URI**, exactly as it is:
-   ```
-   http://localhost:5200/auth/callback
-   ```
-4. Copy the client ID into `GOOGLE_CLIENT_ID` and the secret into `GOOGLE_CLIENT_SECRET`. Google shows the secret only once.
+Send `/newbot` to [@BotFather](https://t.me/BotFather), then copy the token into `TELEGRAM_BOT_TOKEN` and the username, without the `@`, into `TELEGRAM_BOT_USERNAME`. All the users of a field share its bot, but two installations cannot use the same one.
 
-To skip this step while testing, set `DEV_LOGIN=1`: the login page then also accepts the email of an allowed user, with no password. Never use it on a computer that others can reach.
+#### OpenWeather
 
-### 3. Create the Telegram bot
+Copy [your key](https://home.openweathermap.org/api_keys) into `OPENWEATHER_API_KEY`. A new key can take some hours to become active.
 
-1. In Telegram, open [@BotFather](https://t.me/BotFather), send `/newbot` and choose a name and a username.
-2. Copy the token into `TELEGRAM_BOT_TOKEN`, and the username, without the `@`, into `TELEGRAM_BOT_USERNAME`.
+#### Large Language Model (local or cloud)
 
-Use a different bot for each running copy of the project: Telegram gives the messages of a bot to one program at a time.
+Set `LLM_BASE_URL` to any server that speaks the OpenAI protocol, with a model that can call tools. If an API key is needed, set `LLM_API_KEY`. `LLM_MODEL` picks the model. If empty, the first one the server lists is used.
 
-### 4. Choose the language model (for the bot)
+The demo runs Qwen4-35B-A3B on [Basalt](https://github.com/jesdga95/basalt).
 
-Set `LLM_BASE_URL` to a server that speaks the OpenAI protocol, with a model that can call tools:
+### 3. Set the admin and the field
 
-- **A server on your computer:** use `host.docker.internal` instead of `localhost`, which inside a container is the container itself. For example, for Ollama with Docker Desktop: `http://host.docker.internal:11434/v1`.
-- **A cloud service:** its address, and its key in `LLM_API_KEY`.
+- `ADMIN_EMAIL`: the Google account of the first admin.
+- `JWT_SECRET`: a long random string that signs the tokens, for example from `openssl rand -hex 32`.
+- `WEATHER_LAT` and `WEATHER_LON`: the position of the field to monitor (used for weather data).
 
-`LLM_MODEL` picks the model; if empty, the first one that the server lists is used.
+### 4. Start
 
-### 5. Start
-
-```
+```bash
 docker compose up -d --build
 docker compose ps
 ```
 
-The first build takes several minutes: the dashboard's image includes a browser of about 550 MB, which draws the charts for Telegram. When the services are `healthy`:
+The first build takes several minutes. When the services are `healthy`, open **http://localhost:8050** and sign in as the admin.
 
-1. Open http://localhost:8050 and sign in with the account of `ADMIN_EMAIL`.
-2. Add the other people in the user menu, **Users**, each with a role: viewer, operator or admin.
-3. To link Telegram, open the user menu, choose **Link Telegram** and follow the instructions. Then write to the bot, for example "How are the zones?".
+### 5. Add your collaborators
 
-After changing `.env`, run `docker compose up -d` again.
+In the user menu, open **Users** and add each person's Google account with a role.
+
+> [!NOTE]
+> With the default `localhost` addresses, the dashboard can only be used on the computer that runs Docker. To open it to other devices, serve it over HTTPS and change `DASHBOARD_URL`, `IDENTITY_PUBLIC_URL` and `OAUTH_REDIRECT_URI` (also in the Google client). We have not tested this setup.
+
+### 6. Link Telegram
+
+Each user opens the user menu, chooses **Link Telegram** and follows the instructions. From then on PICO answers in that chat, from any device, with that user's permissions. 
+
+> Try "How are the zones?".
 
 ### Stop
 
+```bash
+docker compose down        # keeps the data
+docker compose down -v     # also deletes users, schedule and history
 ```
-docker compose down        # stops everything and keeps the data
-docker compose down -v     # also deletes the users, the schedule and the history
-```
 
-### If something does not work
+## 📖 API Documentation
 
-`docker compose logs <service>` shows what a service reports, for example `docker compose logs weather_adapter`.
+The REST services are documented with OpenAPI, as live Swagger pages while the system runs and as files in [`docs/api/`](docs/api/). The MQTT interfaces are described with AsyncAPI: open those files in [AsyncAPI Studio](https://studio.asyncapi.com).
 
-| What you see | What to check |
-|---|---|
-| `required variable ... is missing a value` | That setting is empty in `.env` |
-| The dashboard shows no data for the zones | `weather_adapter` reports `OpenWeather answered 401`: the key is wrong or not active yet |
-| Google says `redirect_uri_mismatch` | The redirect URI of step 2 is not exactly the one registered |
-| "This account is not allowed to access the system" | The email is not `ADMIN_EMAIL`, and no admin has added it in **Users** |
-| The bot does not answer | `telegram_assistant` and `telegram_adapter`: token missing, or the same bot running elsewhere |
-| The bot answers "Assistant unavailable" | The message says why; usually `LLM_BASE_URL` is empty or the server cannot be reached |
+| Service | Swagger | Specification |
+|---|---|---|
+| `field_insight` (process-centric) | [localhost:5800/docs](http://localhost:5800/docs) | [OpenAPI](docs/api/field-insight.yaml) |
+| `irrigation_control` (process-centric) | [localhost:5600/docs](http://localhost:5600/docs) | [OpenAPI](docs/api/irrigation-control.yaml) |
+| `notification` (process-centric) | [localhost:5900/docs](http://localhost:5900/docs) | [OpenAPI](docs/api/notification.yaml) |
+| `command_policy` (business logic) | [localhost:5420/docs](http://localhost:5420/docs) | [OpenAPI](docs/api/command-policy.yaml) |
+| `scheduler` (business logic) | [localhost:5400/docs](http://localhost:5400/docs) | [OpenAPI](docs/api/scheduler.yaml) |
+| `alert_rules` (business logic) | [localhost:5410/docs](http://localhost:5410/docs) | [OpenAPI](docs/api/alert-rules.yaml) |
+| `identity` (data) | [localhost:5200/docs](http://localhost:5200/docs) | [OpenAPI](docs/api/identity.yaml) |
+| `schedule` (data) | [localhost:5300/docs](http://localhost:5300/docs) | [OpenAPI](docs/api/schedule.yaml) |
+| `history` (data) | [localhost:5700/docs](http://localhost:5700/docs) | [OpenAPI](docs/api/history.yaml) |
+| `field_adapter` (adapter) | [localhost:5500/docs](http://localhost:5500/docs) | [OpenAPI](docs/api/field-adapter.yaml), [AsyncAPI](docs/api/field-adapter-mqtt.yaml) |
+| `weather_adapter` (adapter) | [localhost:5510/docs](http://localhost:5510/docs) | [OpenAPI](docs/api/weather-adapter.yaml), [AsyncAPI](docs/api/weather-adapter-mqtt.yaml) |
+| `telegram_adapter` (adapter) | [localhost:5520/docs](http://localhost:5520/docs) | [OpenAPI](docs/api/telegram-adapter.yaml) |
+| `llm_adapter` (adapter) | [localhost:5530/docs](http://localhost:5530/docs) | [OpenAPI](docs/api/llm-adapter.yaml) |
+| central node (simulated field) | [localhost:5100/docs](http://localhost:5100/docs) | [OpenAPI](docs/api/central-http.yaml), [AsyncAPI](docs/api/central-mqtt.yaml) |
+| zone devices (simulated field) | none | OpenAPI: [temperature](docs/api/temperature.yaml), [humidity](docs/api/humidity.yaml); AsyncAPI: [soil](docs/api/soil.yaml), [sprinkler](docs/api/sprinkler.yaml) |
 
-## API documentation
+### MCP tools
 
-Every REST service documents its API with OpenAPI. There are two ways to read it:
+The dashboard exposes its functions to PICO as MCP tools at `http://localhost:8050/_mcp`. Each call needs a user token and runs with that user's role. PICO asks for confirmation before calling a tool that changes something.
 
-- **Live Swagger:** while the stack is running (`docker compose up -d`), open the service's `/docs` link below. You can try the calls there: press **Authorize** and paste a token (see [Tokens](#tokens)).
-- **Exported specs:** the files in [`docs/api/`](docs/api/) are the same documentation, exported from the code. You can read them without running anything. The MQTT interfaces are described with AsyncAPI, because Swagger only covers HTTP.
-
-| Service | Layer | Live Swagger | Exported spec |
-|---|---|---|---|
-| dashboard | UI | none (Dash app; its MCP endpoint is `/_mcp`) | none |
-| telegram_assistant | UI | none (no HTTP API: it reads Telegram through telegram_adapter) | none |
-| irrigation_control | process-centric | http://localhost:5600/docs | [irrigation-control.yaml](docs/api/irrigation-control.yaml) |
-| field_insight | process-centric | http://localhost:5800/docs | [field-insight.yaml](docs/api/field-insight.yaml) |
-| notification | process-centric | http://localhost:5900/docs | [notification.yaml](docs/api/notification.yaml) |
-| scheduler | business logic | http://localhost:5400/docs | [scheduler.yaml](docs/api/scheduler.yaml) |
-| alert_rules | business logic | http://localhost:5410/docs | [alert-rules.yaml](docs/api/alert-rules.yaml) |
-| command_policy | business logic | http://localhost:5420/docs | [command-policy.yaml](docs/api/command-policy.yaml) |
-| identity | data | http://localhost:5200/docs | [identity.yaml](docs/api/identity.yaml) |
-| schedule | data | http://localhost:5300/docs | [schedule.yaml](docs/api/schedule.yaml) |
-| history | data | http://localhost:5700/docs | [history.yaml](docs/api/history.yaml) |
-| field_adapter | adapter | http://localhost:5500/docs | [field-adapter.yaml](docs/api/field-adapter.yaml), MQTT: [field-adapter-mqtt.yaml](docs/api/field-adapter-mqtt.yaml) |
-| weather_adapter | adapter | http://localhost:5510/docs | [weather-adapter.yaml](docs/api/weather-adapter.yaml), MQTT: [weather-adapter-mqtt.yaml](docs/api/weather-adapter-mqtt.yaml) |
-| telegram_adapter | adapter | http://localhost:5520/docs | [telegram-adapter.yaml](docs/api/telegram-adapter.yaml) |
-| llm_adapter | adapter | http://localhost:5530/docs | [llm-adapter.yaml](docs/api/llm-adapter.yaml) |
-| central | field (simulated) | http://localhost:5100/docs | [central-http.yaml](docs/api/central-http.yaml), MQTT: [central-mqtt.yaml](docs/api/central-mqtt.yaml) |
-| temperature sensor | field (simulated) | none (only inside the compose network) | [temperature.yaml](docs/api/temperature.yaml) |
-| humidity sensor | field (simulated) | none (only inside the compose network) | [humidity.yaml](docs/api/humidity.yaml) |
-| soil sensor | field (simulated) | none (MQTT only) | [soil.yaml](docs/api/soil.yaml) (AsyncAPI) |
-| sprinkler | field (simulated) | none (MQTT only) | [sprinkler.yaml](docs/api/sprinkler.yaml) (AsyncAPI) |
-
-To view the AsyncAPI files (`*-mqtt.yaml`, `soil.yaml`, `sprinkler.yaml`), paste them into [AsyncAPI Studio](https://studio.asyncapi.com).
-
-### Tokens
-
-Most routes need a JWT in the `Authorization: Bearer <token>` header. `/health` needs none, and neither does central.
-
-- **Service token**, for the routes that only other services call. Create one from the repository root, with the `JWT_SECRET` of your `.env`:
-  ```
-  JWT_SECRET=... python -m common.tokens <name>
-  ```
-- **User token**, for the routes called on behalf of a signed-in user, such as irrigation_control, field_insight and the user routes of identity. The dashboard gets one when you sign in. For testing, with `DEV_LOGIN=1` in `.env`, identity also gives one for an allowed email: `POST http://localhost:5200/auth/dev-login` with `{"email": "..."}`.
+| Tool | What it does | Role |
+|---|---|---|
+| `get_field_status` | Live state of the field | any |
+| `get_field_history` | What a zone did over a period | any |
+| `get_history_chart` | The same, as a picture | any |
+| `get_weather` | Current weather of the field or of a city | any |
+| `get_weather_forecast` | Forecast, every 3 hours | any |
+| `get_irrigation_schedule` | Mode of each zone and planned windows | any |
+| `get_current_user` | Who is asking, and their role | any |
+| `add_irrigation_window` | Suspend or force irrigation, once or weekly | operator |
+| `delete_irrigation_window` | Delete a window | operator |
+| `list_users` | Users allowed to sign in | admin |
+| `add_user` | Allow a Google account, with a role | admin |
+| `update_user` | Change a role or name, or deactivate a user | admin |
+| `delete_user` | Remove a user | admin |
