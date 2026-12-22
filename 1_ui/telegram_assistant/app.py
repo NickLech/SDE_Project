@@ -3,6 +3,7 @@ bot the users talk to.
 
   /start <code>   link this chat to a dashboard account (the code comes from the dashboard:
                   user menu > Link Telegram); the chat then receives the field's notifications
+  /start          say which account this chat is linked to, or how to link it
   /stop           unlink it
   /new            start a new conversation
   /help           what the bot does
@@ -97,7 +98,10 @@ def handle(update):
     if command == "/start" and argument.strip():
         return send(chat_id, link(chat_id, argument.strip()), html=True)
     if command == "/start":
-        return send(chat_id, HOW_TO_LINK, html=True)
+        user = services.chat_user(chat_id)["user"]      # not linked: work() sends HOW_TO_LINK
+        return send(chat_id, f"👋 Hi, I'm {PICO}.\n\n"
+                             f"<b>This chat is linked to your account [{user['role']}]</b>\n\n"
+                             f"Try asking:\n{EXAMPLES}", html=True)
     if command == "/stop":
         return send(chat_id, unlink(chat_id), html=True)
     if command == "/help":
